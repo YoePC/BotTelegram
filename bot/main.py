@@ -704,3 +704,22 @@ async def run_user_bot(settings, db) -> None:
             f"Usuario: {username}\n"
             f"ID: {user['telegram_id']}"
         )
+
+    logger.info("Bot público de GalloFight iniciado.")
+    try:
+        await dp.start_polling(bot)
+    finally:
+        await bot.session.close()
+
+
+async def main() -> None:
+    settings = load_settings()
+    db = Database(settings.database_path)
+    await db.initialize()
+    from bot.admin import run_admin_bot
+    logger.info("GalloFight iniciado. Base de datos compartida: %s", settings.database_path)
+    await asyncio.gather(run_user_bot(settings, db), run_admin_bot(settings, db))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

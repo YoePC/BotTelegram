@@ -100,14 +100,24 @@ class AppwriteDatabase:
                 yield tx
 
     async def initialize(self) -> None:
-        # No crea ni modifica el esquema ni importa datos en tiempo de ejecución.
-        for table in TABLES:
-            await self.store.list_rows(table, limit=1)
+        # Comprueba las 12 tablas en paralelo: una llamada lenta no bloquea
+        # innecesariamente las comprobaciones de las demás.
+        await asyncio.gather(*(
+            self.store.list_rows(table, limit=1) for table in TABLES
+        ))
 
     async def _rows(self, table: str, tx: str | None = None) -> list[dict[str, Any]]:
         return [_dict(r) for r in await self.store.list_rows(table, transaction_id=tx)]
 
     async def _one(self, table: str, field: str, value: Any, tx: str | None = None):
+        # Las filas usan IDs deterministas: telegram_id para users/wallets e
+        # id para las demás tablas. Evita descargar la tabla completa.
+        if field == "telegram_id" and table in ("users", "wallets"):
+            row = _dict(await self.store.get_row(table, str(value), transaction_id=tx))
+            return row or None
+        if field == "id" and table in TABLES and table not in ("users", "wallets", "competition_robots"):
+            row = _dict(await self.store.get_row(table, str(value), transaction_id=tx))
+            return row or None
         for row in await self._rows(table, tx):
             if row.get(field) == value:
                 return row
@@ -312,13 +322,22 @@ class AppwriteDatabase:
         # Evitamos abrir/confirmar una transacción Appwrite en cada /start,
         # consulta de saldo o perfil; si falla la creación de la billetera,
         # la siguiente llamada vuelve a completar este paso sin tocar su saldo.
+        # Las dos lecturas son independientes; hacerlas en paralelo reduce
+        # la latencia de cada comando sin alterar el saldo existente.
         async with self._write_lock:
-            user = _dict(await self.store.get_row("users", str(telegram_id)))
+            raw_user, raw_wallet = await asyncio.gather(
+                self.store.get_row("users", str(telegram_id)),
+                self.store.get_row("wallets", str(telegram_id)),
+            )
+            user = _dict(raw_user)
             if user:
-                await self._update(
-                    "users", user,
-                    {"username": username, "first_name": first_name},
-                )
+                changes = {}
+                if user.get("username") != username:
+                    changes["username"] = username
+                if user.get("first_name") != first_name:
+                    changes["first_name"] = first_name
+                if changes:
+                    await self._update("users", user, changes)
             else:
                 await self._insert("users", {
                     "telegram_id": telegram_id,
@@ -327,8 +346,7 @@ class AppwriteDatabase:
                     "created_at": _now(),
                 })
 
-            wallet = await self.store.get_row("wallets", str(telegram_id))
-            if wallet is None:
+            if raw_wallet is None:
                 await self._insert("wallets", {
                     "telegram_id": telegram_id,
                     "balance": 1000,

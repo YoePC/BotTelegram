@@ -673,18 +673,59 @@ async def main() -> None:
         if not competition:
             await message.answer(f"No existe la competencia #{competition_id}.")
             return
+
         items = await db.get_competition_standings(competition_id)
         if not items:
-            await message.answer(f"Aún no hay robots inscritos en {competition['name']}.")
-            return
-        lines = [f"📊 CLASIFICACIÓN — {competition['name']}", ""]
-        for position, item in enumerate(items, start=1):
-            lines.append(
-                f"{position}. {item['name']} — {item['points']} pts\\n"
-                f"   Combates: {item['played']} | Victorias: {item['wins']} | Derrotas: {item['losses']}"
+            await message.answer(
+                f"🏆 CLASIFICACIÓN\\n{competition['name']}\\n\\n"
+                "🤖 Todavía no hay robots inscritos en esta competencia.\\n"
+                "Cuando se registren participantes, aparecerán aquí."
             )
-        lines.append("\\nPuntuación: 3 puntos por victoria; 0 por derrota.")
-        lines.append("Solo se cuentan resultados válidos de combates finalizados.")
+            return
+
+        total_played = sum(item["played"] for item in items)
+        if total_played == 0:
+            lines = [
+                "🏆 CLASIFICACIÓN",
+                competition["name"],
+                "",
+                "⏳ ¡La competencia está comenzando!",
+                "",
+                f"🤖 Robots inscritos: {len(items)}",
+                "⚔️ Combates disputados: 0",
+                "",
+                "📌 SISTEMA DE PUNTUACIÓN",
+                "🏆 Victoria: 3 puntos",
+                "❌ Derrota: 0 puntos",
+                "",
+                "La tabla se actualizará cuando se publiquen resultados válidos.",
+            ]
+            await message.answer("\\n".join(lines))
+            return
+
+        medals = ["🥇", "🥈", "🥉"]
+        lines = [
+            "🏆 CLASIFICACIÓN",
+            competition["name"],
+            "",
+        ]
+        for position, item in enumerate(items, start=1):
+            marker = medals[position - 1] if position <= 3 else f"{position}."
+            lines.extend([
+                f"{marker} {item['name']} — {item['points']} pts",
+                f"   ⚔️ {item['played']} combates | "
+                f"🏆 {item['wins']} victorias | ❌ {item['losses']} derrotas",
+                "",
+            ])
+
+        lines.extend([
+            "━━━━━━━━━━━━━━━━",
+            "📌 SISTEMA DE PUNTUACIÓN",
+            "🏆 Victoria: 3 puntos",
+            "❌ Derrota: 0 puntos",
+            "",
+            "Solo se cuentan combates finalizados con resultados válidos.",
+        ])
         await message.answer("\\n".join(lines))
 
     @dp.message(F.text == "📊 Clasificación")

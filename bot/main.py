@@ -668,8 +668,8 @@ async def main() -> None:
             return
         totals = await db.get_admin_commissions()
         await message.answer(
-            "📊 COMISIONES VIRTUALES DE ROBOT ARENA\\n"
-            f"Total acumulado: {totals['total']} puntos\\n"
+            "📊 COMISIONES VIRTUALES DE ROBOT ARENA\n"
+            f"Total acumulado: {totals['total']} puntos\n"
             f"Enfrentamientos liquidados: {totals['pairs']}"
         )
 

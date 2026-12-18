@@ -117,7 +117,7 @@ async def main() -> None:
         wallet = await db.get_wallet(message.from_user.id)
         balance = wallet["balance"] if wallet else 0
         await message.answer(
-            f"💰 TU BILLETERA\\nSaldo disponible: {balance} puntos\\n"
+            f"💰 TU BILLETERA\nSaldo disponible: {balance} puntos\n"
             "Recarga: /recargar (500 puntos cada 20 minutos cuando tu saldo llegue a cero)."
         )
 
@@ -156,12 +156,12 @@ async def main() -> None:
         lines = ["🎟 TUS APUESTAS"]
         for item in items:
             lines.append(
-                f"\\nCombate #{item['match_id']} — {item['title']}\\n"
+                f"\nCombate #{item['match_id']} — {item['title']}\n"
                 f"Robot elegido: {'A' if item['robot_side'] == 'A' else 'B'} | "
-                f"Cantidad: {item['amount']} puntos\\n"
+                f"Cantidad: {item['amount']} puntos\n"
                 f"Estado: {labels[item['status']]}"
             )
-        await message.answer("\\n".join(lines))
+        await message.answer("\n".join(lines))
 
     @dp.message(Command("mercado"))
     async def bet_market(message: Message) -> None:
@@ -190,8 +190,8 @@ async def main() -> None:
                     f"Robot {item['robot_side']} — {item['amount']} puntos: "
                     f"{item['total']} apuesta(s) esperando"
                 )
-        lines.append(f"\\nPara apostar: /apostar {match_id} | A/B | PUNTOS")
-        await message.answer("\\n".join(lines))
+        lines.append(f"\nPara apostar: /apostar {match_id} | A/B | PUNTOS")
+        await message.answer("\n".join(lines))
 
     @dp.message(Command("apostar"))
     async def place_bet(message: Message) -> None:
@@ -213,12 +213,12 @@ async def main() -> None:
         status = outcome["status"]
         if status == "waiting":
             await message.answer(
-                f"⏳ Tu apuesta de {amount} puntos por el robot {parts[1].upper()} quedó esperando rival.\\n"
+                f"⏳ Tu apuesta de {amount} puntos por el robot {parts[1].upper()} quedó esperando rival.\n"
                 f"Consulta el mercado con /mercado {match_id}."
             )
         elif status == "matched":
             await message.answer(
-                f"🤝 ¡Apuesta emparejada! Encontramos un rival por {amount} puntos.\\n"
+                f"🤝 ¡Apuesta emparejada! Encontramos un rival por {amount} puntos.\n"
                 "Los puntos quedan bloqueados hasta el resultado oficial."
             )
             opponent_id = outcome.get("opponent_user_id")

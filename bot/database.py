@@ -230,7 +230,7 @@ class Database:
             results = await cursor.fetchall()
 
         for result in results:
-            participants = re.split(r"\\s+vs\\.?\\s+", result["title"], maxsplit=1, flags=re.IGNORECASE)
+            participants = re.split(r"\s+vs\.?\s+", result["title"], maxsplit=1, flags=re.IGNORECASE)
             if len(participants) != 2:
                 continue
             left, right = (name.strip().casefold() for name in participants)

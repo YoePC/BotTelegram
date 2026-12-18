@@ -22,7 +22,7 @@ def main_keyboard() -> ReplyKeyboardMarkup:
             [KeyboardButton(text="🏆 Competencias"), KeyboardButton(text="🥊 Combates")],
             [KeyboardButton(text="📺 Transmisiones"), KeyboardButton(text="🏁 Resultados")],
             [KeyboardButton(text="🤖 Mis robots"), KeyboardButton(text="👤 Mi perfil")],
-            [KeyboardButton(text="📊 Clasificación")],
+            [KeyboardButton(text="📊 Clasificación"), KeyboardButton(text="🏅 Ranking general")],
             [KeyboardButton(text="ℹ️ Ayuda")],
         ],
         resize_keyboard=True,
@@ -42,6 +42,7 @@ def build_help_text() -> str:
         "/inscribir_robot ID_COMPETENCIA | ID_ROBOT — inscribir un robot\n"
         "/participantes ID_COMPETENCIA — ver robots inscritos\n"
         "/clasificacion ID_COMPETENCIA — tabla de posiciones\n"
+        "/ranking — clasificación global de todos los robots\n"
         "/combates_competencia ID — combates de una competencia\n"
         "/combates — próximos combates y combates en curso\n"
         "/transmisiones — enlaces de transmisiones\n"
@@ -184,6 +185,25 @@ async def main() -> None:
                 f"✅ Robot registrado: {parts[0]} (ID #{result}).\n"
                 "Guarda su ID para inscribirlo en una competencia."
             )
+
+    @dp.message(F.text == "🏅 Ranking general")
+    @dp.message(Command("ranking"))
+    async def global_ranking(message: Message) -> None:
+        await register(message)
+        items = await db.get_global_ranking()
+        if not items:
+            await message.answer("Todavía no hay robots registrados.")
+            return
+        lines = ["🏅 RANKING GENERAL — ROBOT ARENA", ""]
+        for position, item in enumerate(items, start=1):
+            lines.append(
+                f"{position}. {item['name']} (ID #{item['robot_id']}) — {item['points']} pts\n"
+                f"   Combates: {item['played']} | Victorias: {item['wins']} | "
+                f"Derrotas: {item['losses']} | Efectividad: {item['win_rate']:.1f}%"
+            )
+        lines.append("\nPuntuación: 3 puntos por victoria y 0 por derrota.")
+        lines.append("Incluye resultados válidos de todas las competencias y combates sin competencia.")
+        await message.answer("\n".join(lines))
 
     @dp.message(Command("robot"))
     async def robot_profile(message: Message) -> None:

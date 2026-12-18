@@ -1,0 +1,212 @@
+"""Crea en Appwrite TablesDB el esquema inicial de GalloFight.
+
+Ejecutar desde la raíz del repositorio:
+    python -m scripts.setup_appwrite
+
+El script es idempotente: conserva tablas/columnas existentes y solo crea las faltantes.
+No migra datos ni modifica SQLite.
+"""
+from __future__ import annotations
+
+import os
+import time
+
+from appwrite.client import Client
+from appwrite.exception import AppwriteException
+from appwrite.services.tables_db import TablesDB
+from dotenv import load_dotenv
+
+
+load_dotenv()
+
+ENDPOINT = os.getenv("APPWRITE_ENDPOINT", "").strip()
+PROJECT_ID = os.getenv("APPWRITE_PROJECT_ID", "").strip()
+API_KEY = os.getenv("APPWRITE_API_KEY", "").strip()
+DATABASE_ID = os.getenv("APPWRITE_DATABASE_ID", "gallofight_db").strip()
+
+# (column key, Appwrite type, required, varchar size)
+SCHEMA: dict[str, list[tuple[str, str, bool, int | None]]] = {
+    "users": [
+        ("telegram_id", "bigint", True, None),
+        ("username", "varchar", False, 100),
+        ("first_name", "varchar", True, 255),
+        ("created_at", "varchar", False, 32),
+    ],
+    "matches": [
+        ("id", "bigint", True, None),
+        ("title", "varchar", True, 255),
+        ("game", "varchar", True, 120),
+        ("scheduled_at", "varchar", True, 64),
+        ("status", "varchar", True, 32),
+        ("created_by", "bigint", True, None),
+        ("created_at", "varchar", False, 32),
+        ("competition_id", "bigint", False, None),
+    ],
+    "streams": [
+        ("id", "bigint", True, None),
+        ("match_id", "bigint", True, None),
+        ("platform", "varchar", True, 80),
+        ("url", "varchar", True, 2048),
+        ("created_by", "bigint", True, None),
+        ("created_at", "varchar", False, 32),
+    ],
+    "results": [
+        ("id", "bigint", True, None),
+        ("match_id", "bigint", True, None),
+        ("winner", "varchar", True, 255),
+        ("details", "text", True, None),
+        ("published_by", "bigint", True, None),
+        ("created_at", "varchar", False, 32),
+    ],
+    "audit_logs": [
+        ("id", "bigint", True, None),
+        ("admin_id", "bigint", True, None),
+        ("action", "varchar", True, 120),
+        ("target_id", "bigint", False, None),
+        ("details", "text", True, None),
+        ("created_at", "varchar", False, 32),
+    ],
+    "competitions": [
+        ("id", "bigint", True, None),
+        ("name", "varchar", True, 255),
+        ("description", "text", True, None),
+        ("starts_at", "varchar", True, 64),
+        ("ends_at", "varchar", True, 64),
+        ("status", "varchar", True, 32),
+        ("created_by", "bigint", True, None),
+        ("created_at", "varchar", False, 32),
+    ],
+    "robots": [
+        ("id", "bigint", True, None),
+        ("name", "varchar", True, 255),
+        ("description", "text", True, None),
+        ("owner_telegram_id", "bigint", True, None),
+        ("created_at", "varchar", False, 32),
+    ],
+    "competition_robots": [
+        ("competition_id", "bigint", True, None),
+        ("robot_id", "bigint", True, None),
+        ("registered_at", "varchar", False, 32),
+    ],
+    "wallets": [
+        ("telegram_id", "bigint", True, None),
+        ("balance", "integer", True, None),
+        ("depleted_at", "varchar", False, 32),
+        ("created_at", "varchar", False, 32),
+    ],
+    "bets": [
+        ("id", "bigint", True, None),
+        ("match_id", "bigint", True, None),
+        ("user_id", "bigint", True, None),
+        ("robot_side", "varchar", True, 1),
+        ("amount", "integer", True, None),
+        ("status", "varchar", True, 32),
+        ("opponent_bet_id", "bigint", False, None),
+        ("created_at", "varchar", False, 32),
+        ("settled_at", "varchar", False, 32),
+    ],
+    "wallet_transactions": [
+        ("id", "bigint", True, None),
+        ("user_id", "bigint", False, None),
+        ("amount", "integer", True, None),
+        ("kind", "varchar", True, 80),
+        ("details", "text", True, None),
+        ("created_at", "varchar", False, 32),
+    ],
+    "bet_commissions": [
+        ("id", "bigint", True, None),
+        ("match_id", "bigint", True, None),
+        ("bet_id", "bigint", True, None),
+        ("amount", "integer", True, None),
+        ("created_at", "varchar", False, 32),
+    ],
+}
+
+
+def is_conflict(error: AppwriteException) -> bool:
+    return getattr(error, "code", None) == 409
+
+
+def create_table_if_missing(service: TablesDB, table_id: str) -> None:
+    try:
+        service.create_table(
+            database_id=DATABASE_ID,
+            table_id=table_id,
+            name=table_id.replace("_", " ").title(),
+        )
+        print(f"[OK] Tabla creada: {table_id}")
+    except AppwriteException as error:
+        if not is_conflict(error):
+            raise
+        print(f"[EXISTE] Tabla: {table_id}")
+
+
+def create_column_if_missing(
+    service: TablesDB,
+    table_id: str,
+    key: str,
+    kind: str,
+    required: bool,
+    size: int | None,
+) -> None:
+    method_name = {
+        "bigint": "create_bigint_column",
+        "integer": "create_integer_column",
+        "varchar": "create_varchar_column",
+        "text": "create_text_column",
+    }[kind]
+    method = getattr(service, method_name)
+    arguments = {
+        "database_id": DATABASE_ID,
+        "table_id": table_id,
+        "key": key,
+        "required": required,
+    }
+    if size is not None:
+        arguments["size"] = size
+
+    try:
+        method(**arguments)
+        print(f"    [OK] Columna: {key}")
+        # Appwrite procesa la creación de columnas de forma asíncrona.
+        time.sleep(0.4)
+    except AppwriteException as error:
+        if not is_conflict(error):
+            raise
+        print(f"    [EXISTE] Columna: {key}")
+
+
+def main() -> None:
+    missing = [
+        name for name, value in {
+            "APPWRITE_ENDPOINT": ENDPOINT,
+            "APPWRITE_PROJECT_ID": PROJECT_ID,
+            "APPWRITE_API_KEY": API_KEY,
+        }.items() if not value
+    ]
+    if missing:
+        raise SystemExit(
+            "Faltan variables en .env: " + ", ".join(missing)
+            + ". No pegues la API Key en el código ni en GitHub."
+        )
+
+    client = Client()
+    client.set_endpoint(ENDPOINT)
+    client.set_project(PROJECT_ID)
+    client.set_key(API_KEY)
+    service = TablesDB(client)
+
+    print(f"Preparando esquema en Appwrite Database: {DATABASE_ID}")
+    for table_id, columns in SCHEMA.items():
+        create_table_if_missing(service, table_id)
+        for key, kind, required, size in columns:
+            create_column_if_missing(
+                service, table_id, key, kind, required, size
+            )
+
+    print("\nEsquema inicial preparado.")
+    print("Nota: este paso NO migra datos ni cambia el almacenamiento del bot.")
+
+
+if __name__ == "__main__":
+    main()

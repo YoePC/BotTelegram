@@ -1,17 +1,20 @@
-"""Comprueba la conexión y el esquema de Appwrite sin modificar datos.
+"""Comprueba la conexión y las 12 tablas de Appwrite sin modificar datos.
 
 Ejecutar desde la raíz:
     python -m scripts.check_appwrite
+
+Solo necesita el permiso rows.read; no enumera ni modifica el esquema.
 """
 from __future__ import annotations
 
 from appwrite.exception import AppwriteException
+from appwrite.query import Query
 
 from bot.appwrite_client import create_appwrite_tables
 from bot.config import load_settings
 
 
-EXPECTED_TABLES = {
+EXPECTED_TABLES = (
     "users",
     "matches",
     "streams",
@@ -24,7 +27,7 @@ EXPECTED_TABLES = {
     "bets",
     "wallet_transactions",
     "bet_commissions",
-}
+)
 
 
 def main() -> None:
@@ -32,43 +35,32 @@ def main() -> None:
     tables_db = create_appwrite_tables(settings)
 
     print("Conectando con Appwrite...")
-    try:
-        response = tables_db.list_tables(database_id=settings.appwrite_database_id)
-    except AppwriteException as error:
-        print(
-            f"[ERROR] Appwrite respondió con código {error.code} "
-            f"({error.type}): {error.message}"
-        )
-        raise SystemExit(1) from error
+    print(f"Base de datos: {settings.appwrite_database_id}")
 
-    tables = getattr(response, "tables", None)
-    if tables is None:
-        payload = response.to_dict() if hasattr(response, "to_dict") else response
-        tables = payload.get("tables", []) if isinstance(payload, dict) else []
+    failures: list[str] = []
+    for table_id in EXPECTED_TABLES:
+        try:
+            response = tables_db.list_rows(
+                database_id=settings.appwrite_database_id,
+                table_id=table_id,
+                queries=[Query.limit(1)],
+            )
+            total = getattr(response, "total", None)
+            count_text = f"{total} registros" if total is not None else "accesible"
+            print(f"  [OK] {table_id}: {count_text}")
+        except AppwriteException as error:
+            print(
+                f"  [ERROR] {table_id}: código {error.code} "
+                f"({error.type}): {error.message}"
+            )
+            failures.append(table_id)
 
-    found: set[str] = set()
-    for table in tables:
-        if isinstance(table, dict):
-            table_id = table.get("id") or table.get("$id")
-        else:
-            table_id = getattr(table, "id", None)
-        if table_id:
-            found.add(str(table_id))
-
-    print(f"[OK] Conexión establecida con la base: {settings.appwrite_database_id}")
-    print(f"Tablas encontradas: {len(found)}")
-    for table_id in sorted(found):
-        print(f"  [OK] {table_id}")
-
-    missing = EXPECTED_TABLES - found
-    if missing:
-        print("\n[AVISO] No se encontraron estas tablas:")
-        for table_id in sorted(missing):
-            print(f"  - {table_id}")
+    if failures:
+        print("\nNo se pudo verificar: " + ", ".join(failures))
         raise SystemExit(1)
 
-    print("\n[OK] Las 12 tablas esperadas están disponibles.")
-    print("Esta comprobación es de solo lectura; no modifica Appwrite ni SQLite.")
+    print("\n[OK] Conexión correcta y las 12 tablas están accesibles.")
+    print("Comprobación de solo lectura: no modifica Appwrite ni SQLite.")
 
 
 if __name__ == "__main__":

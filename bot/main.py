@@ -8,6 +8,8 @@ from aiogram import F
 
 from bot.config import load_settings
 from bot.database import Database
+from bot.appwrite_database import AppwriteDatabase
+from bot.appwrite_client import create_appwrite_store
 
 logging.basicConfig(
     level=logging.INFO,
@@ -714,7 +716,14 @@ async def run_user_bot(settings, db) -> None:
 
 async def main() -> None:
     settings = load_settings()
-    db = Database(settings.database_path)
+    if settings.storage_backend == "appwrite":
+        db = AppwriteDatabase(create_appwrite_store(settings))
+        logger.info("Almacenamiento seleccionado: Appwrite TablesDB")
+    elif settings.storage_backend == "sqlite":
+        db = Database(settings.database_path)
+        logger.info("Almacenamiento seleccionado: SQLite (%s)", settings.database_path)
+    else:
+        raise RuntimeError("STORAGE_BACKEND debe ser 'sqlite' o 'appwrite'.")
     await db.initialize()
     from bot.admin import run_admin_bot
     logger.info("GalloFight iniciado. Base de datos compartida: %s", settings.database_path)

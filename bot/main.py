@@ -21,7 +21,8 @@ def main_keyboard() -> ReplyKeyboardMarkup:
         keyboard=[
             [KeyboardButton(text="🏆 Competencias"), KeyboardButton(text="🥊 Combates")],
             [KeyboardButton(text="📺 Transmisiones"), KeyboardButton(text="🏁 Resultados")],
-            [KeyboardButton(text="👤 Mi perfil"), KeyboardButton(text="ℹ️ Ayuda")],
+            [KeyboardButton(text="🤖 Mis robots"), KeyboardButton(text="👤 Mi perfil")],
+            [KeyboardButton(text="ℹ️ Ayuda")],
         ],
         resize_keyboard=True,
         input_field_placeholder="Selecciona una sección de Robot Arena",
@@ -32,7 +33,12 @@ def build_help_text() -> str:
     return (
         "🤖 ROBOT ARENA\n\n"
         "Comandos disponibles:\n"
-        "/competencias — información de competencias\n"
+        "/competencias — competencias abiertas y activas\n"
+        "/competencia ID — detalles de una competencia\n"
+        "/registrar_robot Nombre | Descripción — registrar tu robot\n"
+        "/mis_robots — ver tus robots\n"
+        "/inscribir_robot ID_COMPETENCIA | ID_ROBOT — inscribir un robot\n"
+        "/participantes ID_COMPETENCIA — ver robots inscritos\n"
         "/combates — próximos combates y combates en curso\n"
         "/transmisiones — enlaces de transmisiones\n"
         "/resultados — resultados publicados\n"
@@ -93,10 +99,136 @@ async def main() -> None:
     @dp.message(Command("competencias"))
     async def competitions(message: Message) -> None:
         await register(message)
+        items = await db.list_competitions()
+        if not items:
+            await message.answer("🏆 Todavía no hay competencias abiertas o activas.")
+            return
+        labels = {"registration": "📝 Inscripciones abiertas", "active": "🔴 En curso"}
+        lines = ["🏆 COMPETENCIAS"]
+        for item in items:
+            lines.append(
+                f"\n#{item['id']} — {item['name']}\n"
+                f"Estado: {labels.get(item['status'], item['status'])}\n"
+                f"Inicio: {item['starts_at'] or 'Por anunciar'}"
+            )
+        lines.append("\nUsa /competencia ID para ver los detalles.")
+        await message.answer("\n".join(lines))
+
+    @dp.message(Command("competencia"))
+    async def competition_detail(message: Message) -> None:
+        await register(message)
+        raw = (message.text or "").partition(" ")[2].strip()
+        try:
+            competition_id = int(raw.lstrip("#"))
+        except ValueError:
+            await message.answer("Uso: /competencia ID")
+            return
+        item = await db.get_competition(competition_id)
+        if not item:
+            await message.answer(f"No existe la competencia #{competition_id}.")
+            return
+        labels = {
+            "registration": "Inscripciones abiertas", "active": "En curso",
+            "finished": "Finalizada", "cancelled": "Cancelada",
+        }
+        participants = await db.list_competition_robots(competition_id)
         await message.answer(
-            "🏆 La sección de competencias está en preparación. "
-            "Por ahora puedes consultar los combates con /combates."
+            f"🏆 {item['name']} (#{item['id']})\n"
+            f"{item['description'] or 'Sin descripción.'}\n"
+            f"Inicio: {item['starts_at'] or 'Por anunciar'}\n"
+            f"Fin: {item['ends_at'] or 'Por anunciar'}\n"
+            f"Estado: {labels.get(item['status'], item['status'])}\n"
+            f"Robots inscritos: {len(participants)}\n\n"
+            f"Para inscribir tu robot: /inscribir_robot {item['id']} | ID_ROBOT"
         )
+
+    @dp.message(F.text == "🤖 Mis robots")
+    @dp.message(Command("mis_robots"))
+    async def my_robots(message: Message) -> None:
+        if not message.from_user:
+            return
+        await register(message)
+        items = await db.list_user_robots(message.from_user.id)
+        if not items:
+            await message.answer(
+                "Todavía no has registrado robots.\n"
+                "Usa: /registrar_robot Nombre del robot | Descripción"
+            )
+            return
+        lines = ["🤖 TUS ROBOTS"]
+        for item in items:
+            lines.append(f"\nID #{item['id']} — {item['name']}\n{item['description'] or 'Sin descripción.'}")
+        lines.append("\nPara inscribir uno: /inscribir_robot ID_COMPETENCIA | ID_ROBOT")
+        await message.answer("\n".join(lines))
+
+    @dp.message(Command("registrar_robot"))
+    async def register_robot(message: Message) -> None:
+        if not message.from_user:
+            return
+        await register(message)
+        raw = (message.text or "").partition(" ")[2].strip()
+        parts = [part.strip() for part in raw.split("|", 1)]
+        if not parts or not parts[0]:
+            await message.answer("Uso: /registrar_robot Nombre del robot | Descripción")
+            return
+        description = parts[1] if len(parts) > 1 else ""
+        result = await db.create_robot(parts[0], description, message.from_user.id)
+        if result == "duplicate":
+            await message.answer("Ya tienes un robot registrado con ese nombre.")
+        else:
+            await message.answer(
+                f"✅ Robot registrado: {parts[0]} (ID #{result}).\n"
+                "Guarda su ID para inscribirlo en una competencia."
+            )
+
+    @dp.message(Command("inscribir_robot"))
+    async def enroll_robot(message: Message) -> None:
+        if not message.from_user:
+            return
+        await register(message)
+        raw = (message.text or "").partition(" ")[2].strip()
+        parts = [part.strip() for part in raw.split("|")]
+        if len(parts) != 2:
+            await message.answer("Uso: /inscribir_robot ID_COMPETENCIA | ID_ROBOT")
+            return
+        try:
+            competition_id, robot_id = (int(value.lstrip("#")) for value in parts)
+        except ValueError:
+            await message.answer("Los IDs de competencia y robot deben ser números.")
+            return
+        outcome = await db.register_robot_for_competition(competition_id, robot_id, message.from_user.id)
+        messages = {
+            "ok": f"✅ Tu robot quedó inscrito en la competencia #{competition_id}.",
+            "competition_not_found": "No existe esa competencia.",
+            "registration_closed": "Las inscripciones para esa competencia están cerradas.",
+            "robot_not_found": "No se encontró ese robot entre los que tú registraste.",
+            "already_registered": "Ese robot ya está inscrito en esta competencia.",
+        }
+        await message.answer(messages[outcome])
+
+    @dp.message(Command("participantes"))
+    async def competition_participants(message: Message) -> None:
+        await register(message)
+        raw = (message.text or "").partition(" ")[2].strip()
+        try:
+            competition_id = int(raw.lstrip("#"))
+        except ValueError:
+            await message.answer("Uso: /participantes ID_COMPETENCIA")
+            return
+        competition = await db.get_competition(competition_id)
+        if not competition:
+            await message.answer(f"No existe la competencia #{competition_id}.")
+            return
+        items = await db.list_competition_robots(competition_id)
+        if not items:
+            await message.answer(f"Aún no hay robots inscritos en {competition['name']}.")
+            return
+        lines = [f"🤖 PARTICIPANTES — {competition['name']}"]
+        for item in items:
+            owner = f"@{item['username']}" if item['username'] else item['first_name']
+            lines.append(f"\n#{item['id']} — {item['name']} | Piloto: {owner}")
+        await message.answer("\n".join(lines))
+
 
     @dp.message(F.text == "🥊 Combates")
     @dp.message(Command("combates"))
@@ -164,6 +296,55 @@ async def main() -> None:
             f"Usuario: {username}\n"
             f"ID: {user['telegram_id']}"
         )
+
+    @dp.message(Command("nueva_competencia"))
+    async def new_competition(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ Este comando es solo para administradores.")
+            return
+        raw = (message.text or "").partition(" ")[2].strip()
+        parts = [part.strip() for part in raw.split("|", 3)]
+        if len(parts) != 4 or not parts[0]:
+            await message.answer(
+                "Formato:\n/nueva_competencia Nombre | Descripción | Fecha de inicio | Fecha de fin"
+            )
+            return
+        competition_id = await db.create_competition(
+            parts[0], parts[1], parts[2], parts[3], message.from_user.id
+        )
+        await message.answer(
+            f"✅ Competencia creada con ID #{competition_id}.\n"
+            f"Nombre: {parts[0]}\nLas inscripciones quedaron abiertas."
+        )
+
+    @dp.message(Command("estado_competencia"))
+    async def update_competition_status(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ Este comando es solo para administradores.")
+            return
+        raw = (message.text or "").partition(" ")[2].strip()
+        parts = [part.strip().lower() for part in raw.split("|")]
+        allowed = {
+            "abierta": "registration", "activa": "active",
+            "finalizada": "finished", "cancelada": "cancelled",
+        }
+        if len(parts) != 2 or parts[1] not in allowed:
+            await message.answer(
+                "Formato:\n/estado_competencia ID | abierta/activa/finalizada/cancelada"
+            )
+            return
+        try:
+            competition_id = int(parts[0].lstrip("#"))
+        except ValueError:
+            await message.answer("El ID debe ser un número.")
+            return
+        saved = await db.set_competition_status(
+            competition_id, allowed[parts[1]], message.from_user.id
+        )
+        if not saved:
+            await message.answer(f"No existe la competencia #{competition_id}.")
+            return
+        await message.answer(f"✅ Estado de la competencia #{competition_id} actualizado.")
 
     @dp.message(Command("nuevo_combate"))
     async def new_match(message: Message) -> None:

@@ -22,6 +22,7 @@ def main_keyboard() -> ReplyKeyboardMarkup:
             [KeyboardButton(text="🏆 Competencias"), KeyboardButton(text="🥊 Combates")],
             [KeyboardButton(text="📺 Transmisiones"), KeyboardButton(text="🏁 Resultados")],
             [KeyboardButton(text="🤖 Mis robots"), KeyboardButton(text="👤 Mi perfil")],
+            [KeyboardButton(text="📊 Clasificación")],
             [KeyboardButton(text="ℹ️ Ayuda")],
         ],
         resize_keyboard=True,
@@ -39,6 +40,7 @@ def build_help_text() -> str:
         "/mis_robots — ver tus robots\n"
         "/inscribir_robot ID_COMPETENCIA | ID_ROBOT — inscribir un robot\n"
         "/participantes ID_COMPETENCIA — ver robots inscritos\n"
+        "/clasificacion ID_COMPETENCIA — tabla de posiciones\n"
         "/combates_competencia ID — combates de una competencia\n"
         "/combates — próximos combates y combates en curso\n"
         "/transmisiones — enlaces de transmisiones\n"
@@ -230,6 +232,34 @@ async def main() -> None:
             lines.append(f"\n#{item['id']} — {item['name']} | Piloto: {owner}")
         await message.answer("\n".join(lines))
 
+
+    @dp.message(F.text == "📊 Clasificación")
+    @dp.message(Command("clasificacion"))
+    async def competition_standings(message: Message) -> None:
+        await register(message)
+        raw = (message.text or "").partition(" ")[2].strip()
+        try:
+            competition_id = int(raw.lstrip("#"))
+        except ValueError:
+            await message.answer("Uso: /clasificacion ID_COMPETENCIA")
+            return
+        competition = await db.get_competition(competition_id)
+        if not competition:
+            await message.answer(f"No existe la competencia #{competition_id}.")
+            return
+        items = await db.get_competition_standings(competition_id)
+        if not items:
+            await message.answer(f"Aún no hay robots inscritos en {competition['name']}.")
+            return
+        lines = [f"📊 CLASIFICACIÓN — {competition['name']}", ""]
+        for position, item in enumerate(items, start=1):
+            lines.append(
+                f"{position}. {item['name']} — {item['points']} pts\n"
+                f"   Combates: {item['played']} | Victorias: {item['wins']} | Derrotas: {item['losses']}"
+            )
+        lines.append("\nPuntuación: 3 puntos por victoria; 0 por derrota.")
+        lines.append("Solo se cuentan resultados válidos de combates finalizados.")
+        await message.answer("\n".join(lines))
 
     @dp.message(F.text == "🥊 Combates")
     @dp.message(Command("combates"))

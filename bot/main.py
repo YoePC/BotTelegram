@@ -3,7 +3,7 @@ import logging
 
 from aiogram import Bot, Dispatcher
 from aiogram.filters import Command
-from aiogram.types import KeyboardButton, Message, ReplyKeyboardMarkup
+from aiogram.types import (KeyboardButton, Message, ReplyKeyboardMarkup, InlineKeyboardButton, InlineKeyboardMarkup, CallbackQuery)
 from aiogram import F
 
 from bot.config import load_settings
@@ -24,6 +24,7 @@ def main_keyboard() -> ReplyKeyboardMarkup:
             [KeyboardButton(text="🤖 Mis robots"), KeyboardButton(text="👤 Mi perfil")],
             [KeyboardButton(text="📊 Clasificación"), KeyboardButton(text="🏅 Ranking general")],
             [KeyboardButton(text="💰 Mi saldo"), KeyboardButton(text="🎟 Mis apuestas")],
+            [KeyboardButton(text="🛠 Panel admin")],
             [KeyboardButton(text="ℹ️ Ayuda")],
         ],
         resize_keyboard=True,
@@ -81,6 +82,159 @@ async def main() -> None:
                 message.from_user.username,
                 message.from_user.first_name,
             )
+
+    def match_bet_keyboard(match_id: int) -> InlineKeyboardMarkup:
+        return InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🎯 Apostar en este combate", callback_data=f"betmatch:{match_id}")]
+        ])
+
+    @dp.callback_query(F.data.startswith("betmatch:"))
+    async def choose_bet_match(callback: CallbackQuery) -> None:
+        if not callback.from_user:
+            await callback.answer()
+            return
+        await db.register_user(callback.from_user.id, callback.from_user.username, callback.from_user.first_name)
+        match_id = int(callback.data.split(":")[1])
+        match = await db.get_match_for_betting(match_id)
+        if not match or match["status"] != "scheduled":
+            await callback.answer("Este combate ya no acepta apuestas.", show_alert=True)
+            return
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=f"🤖 {match['title'].split(' vs ')[0]}", callback_data=f"betside:{match_id}:A")],
+            [InlineKeyboardButton(text=f"🤖 {match['title'].split(' vs ')[-1]}", callback_data=f"betside:{match_id}:B")],
+        ])
+        await callback.message.answer(f"Selecciona el robot por el que quieres apostar:\n{match['title']}", reply_markup=kb)
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("betside:"))
+    async def choose_bet_side(callback: CallbackQuery) -> None:
+        _, match_id, side = callback.data.split(":")
+        match_id = int(match_id)
+        match = await db.get_match_for_betting(match_id)
+        if not match or match["status"] != "scheduled":
+            await callback.answer("Las apuestas están cerradas.", show_alert=True)
+            return
+        robot = match["title"].split(" vs ")[0 if side == "A" else -1]
+        amounts = [10, 50, 100, 200, 500]
+        rows = [[InlineKeyboardButton(text=f"{amount} puntos", callback_data=f"betamt:{match_id}:{side}:{amount}")] for amount in amounts]
+        await callback.message.answer(f"Elegiste: {robot}\nSelecciona cuánto deseas apostar:", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("betamt:"))
+    async def confirm_bet_amount(callback: CallbackQuery) -> None:
+        if not callback.from_user:
+            await callback.answer()
+            return
+        _, raw_id, side, raw_amount = callback.data.split(":")
+        match_id, amount = int(raw_id), int(raw_amount)
+        outcome = await db.place_bet(match_id, callback.from_user.id, side, amount)
+        status = outcome["status"]
+        if status == "waiting":
+            response = f"⏳ Tu apuesta de {amount} puntos quedó esperando un rival."
+        elif status == "matched":
+            response = f"🤝 ¡Apuesta emparejada! {amount} puntos por cada lado. Espera el resultado oficial."
+            opponent_id = outcome.get("opponent_user_id")
+            if opponent_id:
+                try:
+                    await callback.bot.send_message(opponent_id, f"🤝 Tu apuesta del combate {match_id} encontró rival.")
+                except Exception:
+                    logger.warning("No se pudo notificar al usuario %s", opponent_id)
+        else:
+            errors = {
+                "invalid_amount": "Importe no válido.",
+                "invalid_side": "Robot no válido.",
+                "match_not_found": "El combate ya no existe.",
+                "betting_closed": "Las apuestas están cerradas.",
+                "invalid_match_title": "El título del combate no permite identificar los robots.",
+                "already_bet": "Ya apostaste en este combate.",
+                "insufficient_balance": "No tienes puntos suficientes.",
+            }
+            response = "❌ " + errors.get(status, "No se pudo registrar la apuesta.")
+        await callback.message.answer(response)
+        await callback.answer()
+
+    @dp.message(F.text == "🛠 Panel admin")
+    async def admin_panel(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("Esta sección es solo para administradores.")
+            return
+        items = await db.list_matches()
+        rows = []
+        for item in items:
+            if item["status"] == "scheduled":
+                rows.append([InlineKeyboardButton(text=f"🔴 Iniciar: {item['title']}", callback_data=f"adminlive:{item['id']}")])
+            elif item["status"] == "live":
+                rows.append([InlineKeyboardButton(text=f"🏁 Resultado: {item['title']}", callback_data=f"adminres:{item['id']}")])
+        rows.append([InlineKeyboardButton(text="📊 Ver comisiones", callback_data="admincomm")])
+        await message.answer(
+            "🛠 PANEL DE ADMINISTRACIÓN\nSelecciona un combate para gestionarlo. Para crear uno nuevo, por ahora usa /nuevo_combate.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
+        )
+
+    @dp.callback_query(F.data.startswith("adminlive:"))
+    async def admin_start_match(callback: CallbackQuery) -> None:
+        if callback.from_user.id not in settings.admin_ids:
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        match_id = int(callback.data.split(":")[1])
+        status, refunded = await db.set_match_live(match_id, callback.from_user.id)
+        if status == "ok":
+            match = await db.get_match_for_betting(match_id)
+            await callback.message.answer(f"🔴 Combate iniciado: {match['title']}\nApuestas sin rival reembolsadas: {refunded}.")
+        else:
+            await callback.message.answer("No se pudo iniciar el combate; quizá ya cambió de estado.")
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("adminres:"))
+    async def admin_choose_result(callback: CallbackQuery) -> None:
+        if callback.from_user.id not in settings.admin_ids:
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        match_id = int(callback.data.split(":")[1])
+        match = await db.get_match_for_betting(match_id)
+        if not match:
+            await callback.answer("Combate no encontrado.", show_alert=True)
+            return
+        parts = match["title"].split(" vs ")
+        if len(parts) != 2:
+            await callback.answer("El título debe tener formato Robot A vs Robot B.", show_alert=True)
+            return
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=f"🏆 {parts[0]}", callback_data=f"adminwin:{match_id}:A")],
+            [InlineKeyboardButton(text=f"🏆 {parts[1]}", callback_data=f"adminwin:{match_id}:B")],
+            [InlineKeyboardButton(text="🤝 Empate / Cancelar", callback_data=f"adminwin:{match_id}:D")],
+        ])
+        await callback.message.answer(f"Selecciona el resultado de:\n{match['title']}", reply_markup=kb)
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("adminwin:"))
+    async def admin_publish_result(callback: CallbackQuery) -> None:
+        if callback.from_user.id not in settings.admin_ids:
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        _, raw_id, choice = callback.data.split(":")
+        match_id = int(raw_id)
+        match = await db.get_match_for_betting(match_id)
+        if not match:
+            await callback.answer("Combate no encontrado.", show_alert=True)
+            return
+        parts = match["title"].split(" vs ")
+        winner = "Empate" if choice == "D" else parts[0 if choice == "A" else 1]
+        result = await db.publish_result(match_id, winner, "", callback.from_user.id)
+        if result == "ok":
+            await callback.message.answer(f"🏁 Resultado publicado.\n{match['title']}\nResultado: {winner}")
+        else:
+            await callback.message.answer(f"No se pudo publicar el resultado: {result}.")
+        await callback.answer()
+
+    @dp.callback_query(F.data == "admincomm")
+    async def admin_commission_button(callback: CallbackQuery) -> None:
+        if callback.from_user.id not in settings.admin_ids:
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        totals = await db.get_admin_commissions()
+        await callback.message.answer(f"📊 Comisiones virtuales\nTotal: {totals['total']} puntos\nParejas liquidadas: {totals['pairs']}")
+        await callback.answer()
 
     @dp.message(Command("start"))
     async def start(message: Message) -> None:
@@ -483,12 +637,16 @@ async def main() -> None:
             status = "🔴 EN VIVO" if item["status"] == "live" else "🗓 PROGRAMADO"
             competition = f"\nCompetencia: {item['competition_name']}" if item["competition_name"] else ""
             lines.append(
-                f"\n#{item['id']} — {item['title']}\n"
+                f"\n{item['title']}\n"
                 f"Juego: {item['game']}\n"
                 f"Fecha: {item['scheduled_at']}\n"
                 f"Estado: {status}{competition}"
             )
-        await message.answer("\n".join(lines))
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=f"🎯 Apostar: {item['title']}", callback_data=f"betmatch:{item['id']}")]
+            for item in items if item["status"] == "scheduled"
+        ])
+        await message.answer("\n".join(lines), reply_markup=keyboard if keyboard.inline_keyboard else None)
 
     @dp.message(Command("combates_competencia"))
     async def competition_matches(message: Message) -> None:

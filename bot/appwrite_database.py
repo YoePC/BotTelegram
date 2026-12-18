@@ -256,15 +256,33 @@ class AppwriteDatabase:
         return True
 
     async def register_user(self, telegram_id: int, username: str | None, first_name: str) -> None:
-        async with self._transaction() as tx:
-            user = await self._one("users", "telegram_id", telegram_id, tx)
+        # El registro es idempotente y no necesita una transacción distribuida.
+        # Evitamos abrir/confirmar una transacción Appwrite en cada /start,
+        # consulta de saldo o perfil; si falla la creación de la billetera,
+        # la siguiente llamada vuelve a completar este paso sin tocar su saldo.
+        async with self._write_lock:
+            user = _dict(await self.store.get_row("users", str(telegram_id)))
             if user:
-                await self._update("users", user, {"username": username, "first_name": first_name}, tx)
+                await self._update(
+                    "users", user,
+                    {"username": username, "first_name": first_name},
+                )
             else:
-                await self._insert("users", {"telegram_id": telegram_id, "username": username, "first_name": first_name, "created_at": _now()}, tx)
-            wallet = await self._one("wallets", "telegram_id", telegram_id, tx)
-            if not wallet:
-                await self._insert("wallets", {"telegram_id": telegram_id, "balance": 1000, "depleted_at": None, "created_at": _now()}, tx)
+                await self._insert("users", {
+                    "telegram_id": telegram_id,
+                    "username": username,
+                    "first_name": first_name,
+                    "created_at": _now(),
+                })
+
+            wallet = await self.store.get_row("wallets", str(telegram_id))
+            if wallet is None:
+                await self._insert("wallets", {
+                    "telegram_id": telegram_id,
+                    "balance": 1000,
+                    "depleted_at": None,
+                    "created_at": _now(),
+                })
 
     async def get_user(self, telegram_id: int) -> Any:
         return await self._one("users", "telegram_id", telegram_id)

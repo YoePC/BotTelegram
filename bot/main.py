@@ -68,7 +68,8 @@ async def main() -> None:
         await message.answer(
             "¡Bienvenido a Robot Arena! 🤖\n"
             "Aquí podrás consultar combates, transmisiones y resultados.\n\n"
-            "Escribe /ayuda para ver los comandos."
+            "Usa los botones del menú o escribe /ayuda para ver los comandos.",
+            reply_markup=main_keyboard(),
         )
 
     @dp.message(Command("menu"))

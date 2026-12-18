@@ -11,6 +11,7 @@ load_dotenv(PROJECT_ROOT / ".env")
 @dataclass(frozen=True)
 class Settings:
     bot_token: str
+    admin_bot_token: str
     admin_ids: set[int]
     database_path: Path
 
@@ -20,6 +21,12 @@ def load_settings() -> Settings:
     if not token:
         raise RuntimeError(
             "Falta BOT_TOKEN. Copia .env.example como .env y agrega el token de @BotFather."
+        )
+
+    admin_bot_token = os.getenv("ADMIN_BOT_TOKEN", "").strip()
+    if not admin_bot_token:
+        raise RuntimeError(
+            "Falta ADMIN_BOT_TOKEN. Agrega el token del bot administrativo en .env."
         )
 
     raw_admins = os.getenv("ADMIN_IDS", "")
@@ -37,6 +44,7 @@ def load_settings() -> Settings:
     )
     return Settings(
         bot_token=token,
+        admin_bot_token=admin_bot_token,
         admin_ids=admin_ids,
         database_path=database_path,
     )

@@ -691,7 +691,8 @@ async def main() -> None:
     @dp.message(Command("clasificacion"))
     async def competition_standings(message: Message) -> None:
         await register(message)
-        raw = (message.text or "").partition(" ")[2].strip()
+        message_text = (message.text or "").strip()
+        raw = "" if message_text == "📊 Clasificación" else message_text.partition(" ")[2].strip()
         if raw:
             try:
                 competition_id = int(raw.lstrip("#"))

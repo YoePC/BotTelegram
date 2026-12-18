@@ -39,6 +39,7 @@ def build_help_text() -> str:
         "/mis_robots — ver tus robots\n"
         "/inscribir_robot ID_COMPETENCIA | ID_ROBOT — inscribir un robot\n"
         "/participantes ID_COMPETENCIA — ver robots inscritos\n"
+        "/combates_competencia ID — combates de una competencia\n"
         "/combates — próximos combates y combates en curso\n"
         "/transmisiones — enlaces de transmisiones\n"
         "/resultados — resultados publicados\n"
@@ -241,11 +242,43 @@ async def main() -> None:
         lines = ["🥊 COMBATES"]
         for item in items:
             status = "🔴 EN VIVO" if item["status"] == "live" else "🗓 PROGRAMADO"
+            competition = f"\nCompetencia: {item['competition_name']}" if item["competition_name"] else ""
             lines.append(
                 f"\n#{item['id']} — {item['title']}\n"
                 f"Juego: {item['game']}\n"
                 f"Fecha: {item['scheduled_at']}\n"
-                f"Estado: {status}"
+                f"Estado: {status}{competition}"
+            )
+        await message.answer("\n".join(lines))
+
+    @dp.message(Command("combates_competencia"))
+    async def competition_matches(message: Message) -> None:
+        await register(message)
+        raw = (message.text or "").partition(" ")[2].strip()
+        try:
+            competition_id = int(raw.lstrip("#"))
+        except ValueError:
+            await message.answer("Uso: /combates_competencia ID_COMPETENCIA")
+            return
+        competition = await db.get_competition(competition_id)
+        if not competition:
+            await message.answer(f"No existe la competencia #{competition_id}.")
+            return
+        items = await db.list_competition_matches(competition_id)
+        if not items:
+            await message.answer(f"Todavía no hay combates asociados a {competition['name']}.")
+            return
+        lines = [f"🥊 COMBATES — {competition['name']}"]
+        for item in items:
+            if item["status"] == "finished":
+                state = f"🏁 Finalizado | Ganador: {item['winner'] or 'Pendiente'}"
+            elif item["status"] == "live":
+                state = "🔴 En vivo"
+            else:
+                state = "🗓 Programado"
+            lines.append(
+                f"\n#{item['id']} — {item['title']}\n"
+                f"Juego: {item['game']}\nFecha: {item['scheduled_at']}\n{state}"
             )
         await message.answer("\n".join(lines))
 
@@ -353,17 +386,40 @@ async def main() -> None:
             return
         raw = (message.text or "").partition(" ")[2].strip()
         parts = [part.strip() for part in raw.split("|")]
-        if len(parts) != 3 or not all(parts):
+        competition_id = None
+        if len(parts) == 4:
+            try:
+                competition_id = int(parts[0].lstrip("#"))
+            except ValueError:
+                await message.answer("El primer valor debe ser el ID de la competencia.")
+                return
+            title, game, scheduled_at = parts[1], parts[2], parts[3]
+        elif len(parts) == 3:
+            title, game, scheduled_at = parts
+        else:
             await message.answer(
-                "Formato:\n/nuevo_combate Robot Rojo vs Robot Azul | Juego | Fecha y hora"
+                "Formato antiguo (sin competencia):\n"
+                "/nuevo_combate Robot Rojo vs Robot Azul | Juego | Fecha y hora\n\n"
+                "Formato con competencia:\n"
+                "/nuevo_combate ID_COMPETENCIA | Robot Rojo vs Robot Azul | Juego | Fecha y hora"
             )
             return
+        if not all((title, game, scheduled_at)):
+            await message.answer("Completa el nombre del combate, juego y fecha.")
+            return
         match_id = await db.create_match(
-            parts[0], parts[1], parts[2], message.from_user.id
+            title, game, scheduled_at, message.from_user.id, competition_id
         )
+        if match_id == "competition_not_found":
+            await message.answer(f"No existe la competencia #{competition_id}.")
+            return
+        if match_id == "competition_inactive":
+            await message.answer("No puedes añadir combates a una competencia finalizada o cancelada.")
+            return
+        competition_note = f"\nCompetencia: #{competition_id}" if competition_id else "\nEste combate no está asociado a una competencia."
         await message.answer(
             f"✅ Combate creado con el ID #{match_id}.\n"
-            f"{parts[0]}\nJuego: {parts[1]}\nFecha: {parts[2]}"
+            f"{title}\nJuego: {game}\nFecha: {scheduled_at}{competition_note}"
         )
 
     @dp.message(Command("transmision"))

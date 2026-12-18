@@ -1,7 +1,7 @@
 """Configuración centralizada del cliente servidor de Appwrite.
 
-Este módulo solo prepara el cliente y TablesDB. No cambia todavía el
-almacenamiento utilizado por los bots, que continúa siendo SQLite.
+La creación del cliente no activa Appwrite como almacenamiento del bot.
+El runtime seguirá usando SQLite hasta completar la migración de dominio.
 """
 from appwrite.client import Client
 from appwrite.services.tables_db import TablesDB
@@ -32,3 +32,13 @@ def create_appwrite_tables(settings: Settings) -> TablesDB:
     client.set_project(settings.appwrite_project_id)
     client.set_key(settings.appwrite_api_key)
     return TablesDB(client)
+
+
+def create_appwrite_store(settings: Settings):
+    """Construye la capa asíncrona de almacenamiento Appwrite."""
+    from bot.appwrite_store import AppwriteStore
+
+    return AppwriteStore(
+        service=create_appwrite_tables(settings),
+        database_id=settings.appwrite_database_id,
+    )

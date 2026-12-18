@@ -23,6 +23,7 @@ def main_keyboard() -> ReplyKeyboardMarkup:
             [KeyboardButton(text="📺 Transmisiones"), KeyboardButton(text="🏁 Resultados")],
             [KeyboardButton(text="🤖 Mis robots"), KeyboardButton(text="👤 Mi perfil")],
             [KeyboardButton(text="📊 Clasificación"), KeyboardButton(text="🏅 Ranking general")],
+            [KeyboardButton(text="💰 Mi saldo"), KeyboardButton(text="🎟 Mis apuestas")],
             [KeyboardButton(text="ℹ️ Ayuda")],
         ],
         resize_keyboard=True,
@@ -48,9 +49,16 @@ def build_help_text() -> str:
         "/transmisiones — enlaces de transmisiones\n"
         "/resultados — resultados publicados\n"
         "/perfil — tu perfil\n"
+        "/saldo — consultar tus puntos virtuales\n"
+        "/recargar — reclamar 500 puntos si llevas 20 minutos sin saldo\n"
+        "/mercado ID_COMBATE — ver apuestas esperando rival\n"
+        "/apostar ID_COMBATE | A/B | PUNTOS — apostar por un robot\n"
+        "/mis_apuestas — consultar tus apuestas\n"
         "/id — tu ID de Telegram\n"
         "/ayuda — mostrar esta ayuda\n\n"
-        "Los resultados y enlaces son publicados por los administradores."
+        "Los resultados y enlaces son publicados por los administradores.\n"
+        "Las apuestas son virtuales, 1 contra 1, por el mismo importe y orden de llegada.\n"
+        "La apuesta mínima es 10 puntos y debe ser múltiplo de 10."
     )
 
 
@@ -99,6 +107,142 @@ async def main() -> None:
         if message.from_user:
             await register(message)
             await message.answer(f"Tu ID numérico de Telegram es: {message.from_user.id}")
+
+    @dp.message(F.text == "💰 Mi saldo")
+    @dp.message(Command("saldo"))
+    async def wallet_balance(message: Message) -> None:
+        if not message.from_user:
+            return
+        await register(message)
+        wallet = await db.get_wallet(message.from_user.id)
+        balance = wallet["balance"] if wallet else 0
+        await message.answer(
+            f"💰 TU BILLETERA\\nSaldo disponible: {balance} puntos\\n"
+            "Recarga: /recargar (500 puntos cada 20 minutos cuando tu saldo llegue a cero)."
+        )
+
+    @dp.message(Command("recargar"))
+    async def recharge_wallet(message: Message) -> None:
+        if not message.from_user:
+            return
+        await register(message)
+        status, value = await db.claim_recharge(message.from_user.id)
+        if status == "ok":
+            await message.answer("🔋 ¡Recarga realizada! Recibiste 500 puntos virtuales.")
+        elif status == "not_empty":
+            await message.answer(f"Tu saldo todavía es de {value} puntos. La recarga se habilita cuando llegue a cero.")
+        elif status == "active_bets":
+            await message.answer("Tienes una apuesta esperando rival o un combate pendiente. La recarga estará disponible cuando se resuelva o se reembolse.")
+        elif status == "waiting":
+            minutes, seconds = divmod(value, 60)
+            await message.answer(f"⏳ Debes esperar {minutes} min {seconds} s para recibir tus 500 puntos.")
+        else:
+            await message.answer("No se pudo consultar tu billetera. Usa /start e inténtalo de nuevo.")
+
+    @dp.message(F.text == "🎟 Mis apuestas")
+    @dp.message(Command("mis_apuestas"))
+    async def my_bets(message: Message) -> None:
+        if not message.from_user:
+            return
+        await register(message)
+        items = await db.list_user_bets(message.from_user.id)
+        if not items:
+            await message.answer("Todavía no tienes apuestas. Usa /combates para elegir un combate.")
+            return
+        labels = {
+            "waiting": "⏳ Esperando rival", "matched": "🤝 Emparejada",
+            "won": "🏆 Ganada", "lost": "❌ Perdida", "refunded": "↩️ Reembolsada",
+        }
+        lines = ["🎟 TUS APUESTAS"]
+        for item in items:
+            lines.append(
+                f"\\nCombate #{item['match_id']} — {item['title']}\\n"
+                f"Robot elegido: {'A' if item['robot_side'] == 'A' else 'B'} | "
+                f"Cantidad: {item['amount']} puntos\\n"
+                f"Estado: {labels[item['status']]}"
+            )
+        await message.answer("\\n".join(lines))
+
+    @dp.message(Command("mercado"))
+    async def bet_market(message: Message) -> None:
+        await register(message)
+        raw = (message.text or "").partition(" ")[2].strip()
+        try:
+            match_id = int(raw.lstrip("#"))
+        except ValueError:
+            await message.answer("Uso: /mercado ID_COMBATE")
+            return
+        match = await db.get_match_for_betting(match_id)
+        if not match:
+            await message.answer(f"No existe el combate #{match_id}.")
+            return
+        market = await db.get_bet_market(match_id)
+        lines = [
+            f"🎯 APUESTAS DISPONIBLES — COMBATE #{match_id}",
+            match["title"],
+            "A = primer robot | B = segundo robot",
+        ]
+        if not market:
+            lines.append("Todavía no hay apuestas esperando rival.")
+        else:
+            for item in market:
+                lines.append(
+                    f"Robot {item['robot_side']} — {item['amount']} puntos: "
+                    f"{item['total']} apuesta(s) esperando"
+                )
+        lines.append(f"\\nPara apostar: /apostar {match_id} | A/B | PUNTOS")
+        await message.answer("\\n".join(lines))
+
+    @dp.message(Command("apostar"))
+    async def place_bet(message: Message) -> None:
+        if not message.from_user:
+            return
+        await register(message)
+        raw = (message.text or "").partition(" ")[2].strip()
+        parts = [part.strip() for part in raw.split("|")]
+        if len(parts) != 3:
+            await message.answer("Uso: /apostar ID_COMBATE | A/B | PUNTOS")
+            return
+        try:
+            match_id = int(parts[0].lstrip("#"))
+            amount = int(parts[2])
+        except ValueError:
+            await message.answer("El ID y la cantidad deben ser números enteros.")
+            return
+        outcome = await db.place_bet(match_id, message.from_user.id, parts[1], amount)
+        status = outcome["status"]
+        if status == "waiting":
+            await message.answer(
+                f"⏳ Tu apuesta de {amount} puntos por el robot {parts[1].upper()} quedó esperando rival.\\n"
+                f"Consulta el mercado con /mercado {match_id}."
+            )
+        elif status == "matched":
+            await message.answer(
+                f"🤝 ¡Apuesta emparejada! Encontramos un rival por {amount} puntos.\\n"
+                "Los puntos quedan bloqueados hasta el resultado oficial."
+            )
+            opponent_id = outcome.get("opponent_user_id")
+            if opponent_id:
+                try:
+                    await message.bot.send_message(
+                        opponent_id,
+                        f"🤝 Tu apuesta del combate #{match_id} encontró rival. "
+                        "Los puntos quedan bloqueados hasta el resultado oficial."
+                    )
+                except Exception:
+                    logger.warning("No se pudo notificar al usuario %s", opponent_id)
+        else:
+            messages = {
+                "invalid_amount": "La apuesta mínima es 10 puntos y debe ser múltiplo de 10.",
+                "invalid_side": "Elige A para el primer robot o B para el segundo.",
+                "match_not_found": f"No existe el combate #{match_id}.",
+                "betting_closed": "Las apuestas están cerradas. Solo se aceptan antes de iniciar el combate.",
+                "invalid_match_title": "El título del combate debe tener el formato Robot A vs Robot B.",
+                "already_bet": "Ya tienes una apuesta registrada para este combate.",
+                "insufficient_balance": "No tienes puntos suficientes. Consulta /saldo o usa /recargar cuando tu saldo llegue a cero.",
+            }
+            await message.answer(messages.get(status, "No se pudo registrar la apuesta."))
+
 
     @dp.message(F.text == "🏆 Competencias")
     @dp.message(Command("competencias"))
@@ -516,6 +660,28 @@ async def main() -> None:
             f"{title}\nJuego: {game}\nFecha: {scheduled_at}{competition_note}"
         )
 
+    @dp.message(Command("iniciar_combate"))
+    async def start_match_betting_close(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ Este comando es solo para administradores.")
+            return
+        raw = (message.text or "").partition(" ")[2].strip()
+        try:
+            match_id = int(raw.lstrip("#"))
+        except ValueError:
+            await message.answer("Uso: /iniciar_combate ID_COMBATE")
+            return
+        status, refunded = await db.set_match_live(match_id, message.from_user.id)
+        if status == "not_found":
+            await message.answer(f"No existe el combate #{match_id}.")
+        elif status == "invalid_status":
+            await message.answer("Solo se puede iniciar un combate que esté programado.")
+        else:
+            await message.answer(
+                f"🔴 Combate #{match_id} marcado EN VIVO. Las apuestas quedaron cerradas. "
+                f"Apuestas sin rival reembolsadas: {refunded}."
+            )
+
     @dp.message(Command("transmision"))
     async def add_stream(message: Message) -> None:
         if not is_admin(message):
@@ -569,6 +735,10 @@ async def main() -> None:
             await message.answer(
                 "Ese combate ya figura como finalizado. La edición de resultados se añadirá en una versión futura."
             )
+        elif outcome == "invalid_winner":
+            await message.answer("El ganador debe ser uno de los dos robots del combate. Para empate o cancelación escribe 'Empate' o 'Cancelado'.")
+        elif outcome == "invalid_match_title":
+            await message.answer("El título del combate debe tener el formato Robot A vs Robot B.")
         else:
             await message.answer(
                 f"🏁 Resultado publicado para el combate #{match_id}.\nGanador: {parts[1]}"

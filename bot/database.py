@@ -227,6 +227,78 @@ class Database:
             "history": history[:10],
         }
 
+    async def get_global_ranking(self) -> list[dict[str, Any]]:
+        """Calcula estadísticas globales de todos los robots registrados."""
+        import re
+
+        async with self.connect() as db:
+            cursor = await db.execute(
+                "SELECT id, name FROM robots ORDER BY name COLLATE NOCASE, id"
+            )
+            robots = await cursor.fetchall()
+            cursor = await db.execute(
+                """
+                SELECT matches.title, results.winner
+                FROM matches
+                JOIN results ON results.match_id = matches.id
+                WHERE matches.status = 'finished'
+                ORDER BY matches.id
+                """
+            )
+            completed_matches = await cursor.fetchall()
+
+        ranking = {
+            row["id"]: {
+                "robot_id": row["id"], "name": row["name"],
+                "played": 0, "wins": 0, "losses": 0, "points": 0,
+            }
+            for row in robots
+        }
+        by_name: dict[str, list[dict[str, Any]]] = {}
+        for item in ranking.values():
+            by_name.setdefault(item["name"].strip().casefold(), []).append(item)
+
+        for match in completed_matches:
+            participants = re.split(
+                r"\s+vs\.?\s+", match["title"], maxsplit=1, flags=re.IGNORECASE
+            )
+            if len(participants) != 2:
+                continue
+            left, right = (name.strip().casefold() for name in participants)
+            winner = match["winner"].strip().casefold()
+            if left == right or winner not in (left, right):
+                continue
+            left_robots = by_name.get(left, [])
+            right_robots = by_name.get(right, [])
+            if not left_robots or not right_robots:
+                continue
+            for item in left_robots:
+                item["played"] += 1
+                if winner == left:
+                    item["wins"] += 1
+                    item["points"] += 3
+                else:
+                    item["losses"] += 1
+            for item in right_robots:
+                item["played"] += 1
+                if winner == right:
+                    item["wins"] += 1
+                    item["points"] += 3
+                else:
+                    item["losses"] += 1
+
+        for item in ranking.values():
+            played = item["played"]
+            item["win_rate"] = (item["wins"] / played * 100) if played else 0
+
+        return sorted(
+            ranking.values(),
+            key=lambda item: (
+                -item["points"], -item["wins"], -item["win_rate"],
+                -item["played"], item["name"].casefold(), item["robot_id"],
+            ),
+        )
+
     async def register_robot_for_competition(self, competition_id: int, robot_id: int, owner_telegram_id: int) -> str:
         async with self.connect() as db:
             cursor = await db.execute("SELECT status FROM competitions WHERE id = ?", (competition_id,))

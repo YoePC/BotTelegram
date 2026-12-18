@@ -1,0 +1,454 @@
+"""Backend de dominio para Appwrite TablesDB.
+
+Replica la interfaz pública de Database. Las escrituras compuestas usan
+transacciones Appwrite; los IDs numéricos se asignan bajo un bloqueo local.
+Ejecutar una sola instancia del bot por proyecto para conservar la secuencia
+de IDs y el orden FIFO.
+"""
+from __future__ import annotations
+
+import asyncio
+import re
+from datetime import datetime, timezone
+from typing import Any
+
+from appwrite.exception import AppwriteException
+
+from bot.appwrite_store import AppwriteStore
+
+
+TABLES = (
+    "users", "matches", "streams", "results", "audit_logs", "competitions",
+    "robots", "competition_robots", "wallets", "bets",
+    "wallet_transactions", "bet_commissions",
+)
+
+
+def _dict(row: Any) -> dict[str, Any]:
+    if row is None:
+        return {}
+    if isinstance(row, dict):
+        return {k: v for k, v in row.items() if not k.startswith("$")}
+    try:
+        return {k: v for k, v in dict(row).items() if not k.startswith("$")}
+    except (TypeError, ValueError):
+        return {k: getattr(row, k) for k in dir(row) if not k.startswith("_") and not k.startswith("$")}
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class AppwriteDatabase:
+    """Implementación de Database sobre las 12 tablas existentes de Appwrite."""
+
+    def __init__(self, store: AppwriteStore):
+        self.store = store
+        self._id_lock = asyncio.Lock()
+
+    async def initialize(self) -> None:
+        # No crea ni modifica el esquema ni importa datos en tiempo de ejecución.
+        for table in TABLES:
+            await self.store.list_rows(table, limit=1)
+
+    async def _rows(self, table: str, tx: str | None = None) -> list[dict[str, Any]]:
+        return [_dict(r) for r in await self.store.list_rows(table, transaction_id=tx)]
+
+    async def _one(self, table: str, field: str, value: Any, tx: str | None = None):
+        for row in await self._rows(table, tx):
+            if row.get(field) == value:
+                return row
+        return None
+
+    async def _insert(self, table: str, data: dict[str, Any], tx: str | None = None):
+        data = dict(data)
+        if table in ("users", "wallets"):
+            row_id = str(data["telegram_id"])
+        elif table == "competition_robots":
+            row_id = f'{data["competition_id"]}_{data["robot_id"]}'
+        else:
+            row_id = str(data["id"])
+        return await self.store.create_row(table, row_id, data, transaction_id=tx)
+
+    async def _update(self, table: str, row: dict[str, Any], changes: dict[str, Any], tx: str | None = None):
+        data = {k: v for k, v in row.items() if k != "$id"}
+        data.update(changes)
+        if table in ("users", "wallets"):
+            row_id = str(row["telegram_id"])
+        elif table == "competition_robots":
+            row_id = f'{row["competition_id"]}_{row["robot_id"]}'
+        else:
+            row_id = str(row["id"])
+        await self.store.update_row(table, row_id, data, transaction_id=tx)
+        row.update(changes)
+        return row
+
+    async def _next_id(self, table: str, tx: str | None = None) -> int:
+        # Una sola instancia del proceso administra IDs secuenciales.
+        async with self._id_lock:
+            rows = await self._rows(table, tx)
+            return max((int(r.get("id", 0)) for r in rows), default=0) + 1
+
+    async def _audit(self, admin_id: int, action: str, target_id: int | None, details: str, tx: str):
+        ident = await self._next_id("audit_logs", tx)
+        await self._insert("audit_logs", {
+            "id": ident, "admin_id": admin_id, "action": action,
+            "target_id": target_id, "details": details, "created_at": _now(),
+        }, tx)
+
+    async def create_competition(self, name: str, description: str, starts_at: str, ends_at: str, admin_id: int) -> int:
+        async with self.store.transaction() as tx:
+            ident = await self._next_id("competitions", tx)
+            await self._insert("competitions", {
+                "id": ident, "name": name, "description": description,
+                "starts_at": starts_at, "ends_at": ends_at, "status": "registration",
+                "created_by": admin_id, "created_at": _now(),
+            }, tx)
+            await self._audit(admin_id, "create_competition", ident, name, tx)
+        return ident
+
+    async def list_competitions(self, include_all: bool = False) -> list[Any]:
+        rows = await self._rows("competitions")
+        if not include_all:
+            rows = [r for r in rows if r.get("status") in ("registration", "active")]
+        return sorted(rows, key=lambda r: int(r["id"]), reverse=True)[:20]
+
+    async def get_competition(self, competition_id: int) -> Any:
+        return await self._one("competitions", "id", competition_id)
+
+    async def create_robot(self, name: str, description: str, owner_telegram_id: int) -> str:
+        async with self.store.transaction() as tx:
+            if any(r.get("owner_telegram_id") == owner_telegram_id and r.get("name", "").casefold() == name.casefold() for r in await self._rows("robots", tx)):
+                return "duplicate"
+            if not await self._one("users", "telegram_id", owner_telegram_id, tx):
+                return "duplicate"
+            ident = await self._next_id("robots", tx)
+            await self._insert("robots", {
+                "id": ident, "name": name, "description": description,
+                "owner_telegram_id": owner_telegram_id, "created_at": _now(),
+            }, tx)
+        return str(ident)
+
+    async def list_user_robots(self, owner_telegram_id: int) -> list[Any]:
+        rows = [r for r in await self._rows("robots") if r.get("owner_telegram_id") == owner_telegram_id]
+        return sorted(rows, key=lambda r: int(r["id"]), reverse=True)
+
+    async def get_robot_profile(self, robot_id: int) -> dict[str, Any] | None:
+        robot = await self._one("robots", "id", robot_id)
+        if not robot:
+            return None
+        owner = await self._one("users", "telegram_id", robot["owner_telegram_id"]) or {}
+        robot = {**robot, "first_name": owner.get("first_name"), "username": owner.get("username")}
+        comps = {r["id"]: r.get("name") for r in await self._rows("competitions")}
+        results = {r["match_id"]: r for r in await self._rows("results")}
+        matches = [m for m in await self._rows("matches") if m.get("status") == "finished" and m.get("id") in results]
+        history, wins, losses = [], 0, 0
+        for m in sorted(matches, key=lambda x: (x.get("scheduled_at", ""), int(x["id"])), reverse=True):
+            parts = re.split(r"\s+vs\.?\s+", m.get("title", ""), maxsplit=1, flags=re.I)
+            if len(parts) != 2:
+                continue
+            left, right = (x.strip().casefold() for x in parts)
+            winner = results[m["id"]].get("winner", "").strip().casefold()
+            name = robot["name"].strip().casefold()
+            if name not in (left, right) or winner not in (left, right):
+                continue
+            won = winner == name
+            wins += int(won)
+            losses += int(not won)
+            result = results[m["id"]]
+            history.append({
+                "match_id": m["id"], "title": m["title"], "game": m["game"],
+                "scheduled_at": m["scheduled_at"], "winner": result["winner"],
+                "details": result.get("details", ""),
+                "competition_name": comps.get(m.get("competition_id")), "won": won,
+            })
+        played = wins + losses
+        return {"robot": robot, "played": played, "wins": wins, "losses": losses,
+                "win_rate": wins / played * 100 if played else 0, "history": history[:10]}
+
+    async def get_global_ranking(self) -> list[dict[str, Any]]:
+        robots = await self._rows("robots")
+        matches = await self._rows("matches")
+        results = {r["match_id"]: r for r in await self._rows("results")}
+        ranking = {r["id"]: {"robot_id": r["id"], "name": r["name"], "played": 0,
+                    "wins": 0, "losses": 0, "points": 0} for r in robots}
+        by_name: dict[str, list[dict[str, Any]]] = {}
+        for item in ranking.values():
+            by_name.setdefault(item["name"].strip().casefold(), []).append(item)
+        for match in matches:
+            result = results.get(match["id"])
+            if match.get("status") != "finished" or not result:
+                continue
+            parts = re.split(r"\s+vs\.?\s+", match.get("title", ""), maxsplit=1, flags=re.I)
+            if len(parts) != 2:
+                continue
+            left, right = (x.strip().casefold() for x in parts)
+            winner = result.get("winner", "").strip().casefold()
+            if left == right or winner not in (left, right):
+                continue
+            for item in by_name.get(left, []):
+                item["played"] += 1
+                if winner == left: item["wins"] += 1; item["points"] += 3
+                else: item["losses"] += 1
+            for item in by_name.get(right, []):
+                item["played"] += 1
+                if winner == right: item["wins"] += 1; item["points"] += 3
+                else: item["losses"] += 1
+        for item in ranking.values():
+            item["win_rate"] = item["wins"] / item["played"] * 100 if item["played"] else 0
+        return sorted(ranking.values(), key=lambda x: (-x["points"], -x["wins"], -x["win_rate"], -x["played"], x["name"].casefold(), x["robot_id"]))
+
+    async def register_robot_for_competition(self, competition_id: int, robot_id: int, owner_telegram_id: int) -> str:
+        async with self.store.transaction() as tx:
+            comp = await self._one("competitions", "id", competition_id, tx)
+            if not comp: return "competition_not_found"
+            if comp.get("status") != "registration": return "registration_closed"
+            robot = await self._one("robots", "id", robot_id, tx)
+            if not robot or robot.get("owner_telegram_id") != owner_telegram_id: return "robot_not_found"
+            if await self.store.get_row("competition_robots", f"{competition_id}_{robot_id}", transaction_id=tx):
+                return "already_registered"
+            await self._insert("competition_robots", {"competition_id": competition_id, "robot_id": robot_id, "registered_at": _now()}, tx)
+        return "ok"
+
+    async def list_competition_robots(self, competition_id: int) -> list[Any]:
+        links = [r for r in await self._rows("competition_robots") if r.get("competition_id") == competition_id]
+        robots = {r["id"]: r for r in await self._rows("robots")}
+        users = {r["telegram_id"]: r for r in await self._rows("users")}
+        out = []
+        for link in links:
+            robot = robots.get(link["robot_id"])
+            if robot:
+                user = users.get(robot["owner_telegram_id"], {})
+                out.append({k: robot.get(k) for k in ("id", "name", "description")} | {"first_name": user.get("first_name"), "username": user.get("username")})
+        return sorted(out, key=lambda r: r["id"])
+
+    async def get_competition_standings(self, competition_id: int) -> list[dict[str, Any]]:
+        robots = await self.list_competition_robots(competition_id)
+        standings = {r["name"].casefold(): {"robot_id": r["id"], "name": r["name"], "played": 0, "wins": 0, "losses": 0, "points": 0} for r in robots}
+        results = {r["match_id"]: r for r in await self._rows("results")}
+        for match in await self._rows("matches"):
+            if match.get("competition_id") != competition_id or match.get("status") != "finished" or match["id"] not in results: continue
+            parts = re.split(r"\s+vs\.?\s+", match.get("title", ""), maxsplit=1, flags=re.I)
+            if len(parts) != 2: continue
+            left, right = (x.strip().casefold() for x in parts)
+            winner = results[match["id"]].get("winner", "").strip().casefold()
+            if left not in standings or right not in standings or winner not in (left, right): continue
+            standings[left]["played"] += 1; standings[right]["played"] += 1
+            standings[winner]["wins"] += 1; standings[winner]["points"] += 3
+            standings[right if winner == left else left]["losses"] += 1
+        return sorted(standings.values(), key=lambda x: (-x["points"], -x["wins"], -x["played"], x["name"].casefold()))
+
+    async def set_competition_status(self, competition_id: int, status: str, admin_id: int) -> bool:
+        async with self.store.transaction() as tx:
+            comp = await self._one("competitions", "id", competition_id, tx)
+            if not comp: return False
+            await self._update("competitions", comp, {"status": status}, tx)
+            await self._audit(admin_id, "update_competition_status", competition_id, status, tx)
+        return True
+
+    async def register_user(self, telegram_id: int, username: str | None, first_name: str) -> None:
+        async with self.store.transaction() as tx:
+            user = await self._one("users", "telegram_id", telegram_id, tx)
+            if user:
+                await self._update("users", user, {"username": username, "first_name": first_name}, tx)
+            else:
+                await self._insert("users", {"telegram_id": telegram_id, "username": username, "first_name": first_name, "created_at": _now()}, tx)
+            wallet = await self._one("wallets", "telegram_id", telegram_id, tx)
+            if not wallet:
+                await self._insert("wallets", {"telegram_id": telegram_id, "balance": 1000, "depleted_at": None, "created_at": _now()}, tx)
+
+    async def get_user(self, telegram_id: int) -> Any:
+        return await self._one("users", "telegram_id", telegram_id)
+
+    async def create_match(self, title: str, game: str, scheduled_at: str, admin_id: int, competition_id: int | None = None) -> int | str:
+        async with self.store.transaction() as tx:
+            if competition_id is not None:
+                comp = await self._one("competitions", "id", competition_id, tx)
+                if not comp: return "competition_not_found"
+                if comp.get("status") not in ("registration", "active"): return "competition_inactive"
+            ident = await self._next_id("matches", tx)
+            await self._insert("matches", {"id": ident, "title": title, "game": game, "scheduled_at": scheduled_at, "status": "scheduled", "created_by": admin_id, "created_at": _now(), "competition_id": competition_id}, tx)
+            await self._audit(admin_id, "create_match", ident, title, tx)
+        return ident
+
+    async def list_matches(self, limit: int = 10) -> list[Any]:
+        comps = {r["id"]: r.get("name") for r in await self._rows("competitions")}
+        rows = [r for r in await self._rows("matches") if r.get("status") in ("scheduled", "live")]
+        rows.sort(key=lambda r: (r.get("scheduled_at", ""), int(r["id"])))
+        return [{**r, "competition_name": comps.get(r.get("competition_id"))} for r in rows[:limit]]
+
+    async def list_competition_matches(self, competition_id: int) -> list[Any]:
+        results = {r["match_id"]: r for r in await self._rows("results")}
+        rows = [r for r in await self._rows("matches") if r.get("competition_id") == competition_id]
+        rows.sort(key=lambda r: (r.get("scheduled_at", ""), int(r["id"])))
+        return [{**r, "winner": (results.get(r["id"]) or {}).get("winner"), "result_details": (results.get(r["id"]) or {}).get("details")} for r in rows]
+
+    async def add_stream(self, match_id: int, platform: str, url: str, admin_id: int) -> bool:
+        async with self.store.transaction() as tx:
+            if not await self._one("matches", "id", match_id, tx): return False
+            ident = await self._next_id("streams", tx)
+            await self._insert("streams", {"id": ident, "match_id": match_id, "platform": platform, "url": url, "created_by": admin_id, "created_at": _now()}, tx)
+            await self._audit(admin_id, "add_stream", match_id, platform, tx)
+        return True
+
+    async def list_streams(self, limit: int = 10) -> list[Any]:
+        matches = {r["id"]: r for r in await self._rows("matches")}
+        rows = []
+        for stream in await self._rows("streams"):
+            match = matches.get(stream["match_id"])
+            if match: rows.append({**stream, "title": match["title"]})
+        return sorted(rows, key=lambda r: int(r["id"]), reverse=True)[:limit]
+
+    async def publish_result(self, match_id: int, winner: str, details: str, admin_id: int) -> str:
+        async with self.store.transaction() as tx:
+            match = await self._one("matches", "id", match_id, tx)
+            if not match: return "not_found"
+            if match.get("status") == "finished": return "already_finished"
+            parts = re.split(r"\s+vs\.?\s+", match.get("title", ""), maxsplit=1, flags=re.I)
+            if len(parts) != 2: return "invalid_match_title"
+            left, right = (p.strip().casefold() for p in parts)
+            normalized = winner.strip().casefold()
+            draw = normalized in ("empate", "cancelado", "cancelada")
+            if not draw and normalized not in (left, right): return "invalid_winner"
+            bets = [b for b in await self._rows("bets", tx) if b.get("match_id") == match_id and b.get("status") in ("waiting", "matched")]
+            wallets = {w["telegram_id"]: w for w in await self._rows("wallets", tx)}
+            async def refund(bet, reason):
+                wallet = wallets.get(bet["user_id"])
+                if wallet: await self._update("wallets", wallet, {"balance": int(wallet["balance"]) + int(bet["amount"])}, tx)
+                ident = await self._next_id("wallet_transactions", tx)
+                await self._insert("wallet_transactions", {"id": ident, "user_id": bet["user_id"], "amount": bet["amount"], "kind": "refund", "details": reason, "created_at": _now()}, tx)
+                await self._update("bets", bet, {"status": "refunded", "settled_at": _now()}, tx)
+            if draw:
+                for bet in bets: await refund(bet, f"Reembolso por empate/cancelación del Tope #{match_id}")
+            else:
+                for bet in bets:
+                    if bet["status"] == "waiting": await refund(bet, f"Apuesta sin rival; reembolso del Tope #{match_id}")
+                all_bets = {b["id"]: b for b in await self._rows("bets", tx)}
+                paired = [b for b in bets if b.get("status") == "matched" and b.get("opponent_bet_id") in all_bets and int(b["id"]) < int(b["opponent_bet_id"])]
+                for bet in paired:
+                    opponent = all_bets[bet["opponent_bet_id"]]
+                    winning_side = "A" if normalized == left else "B"
+                    winner_bet = bet if bet["robot_side"] == winning_side else opponent
+                    payout = int(bet["amount"]) * 19 // 10
+                    commission = int(bet["amount"]) * 2 - payout
+                    wallet = wallets.get(winner_bet["user_id"])
+                    if wallet: await self._update("wallets", wallet, {"balance": int(wallet["balance"]) + payout}, tx)
+                    ident = await self._next_id("wallet_transactions", tx)
+                    await self._insert("wallet_transactions", {"id": ident, "user_id": winner_bet["user_id"], "amount": payout, "kind": "bet_prize", "details": f"Premio por apuesta ganadora en Tope #{match_id}", "created_at": _now()}, tx)
+                    cid = await self._next_id("bet_commissions", tx)
+                    await self._insert("bet_commissions", {"id": cid, "match_id": match_id, "bet_id": winner_bet["id"], "amount": commission, "created_at": _now()}, tx)
+                    tid = await self._next_id("wallet_transactions", tx)
+                    await self._insert("wallet_transactions", {"id": tid, "user_id": None, "amount": commission, "kind": "admin_commission", "details": f"Comisión del Tope #{match_id}", "created_at": _now()}, tx)
+                    for item in (bet, opponent):
+                        await self._update("bets", item, {"status": "won" if item["user_id"] == winner_bet["user_id"] else "lost", "settled_at": _now()}, tx)
+            for wallet in wallets.values():
+                if int(wallet.get("balance", 0)) == 0 and not wallet.get("depleted_at"):
+                    active = any(b.get("user_id") == wallet["telegram_id"] and b.get("status") in ("waiting", "matched") for b in await self._rows("bets", tx))
+                    if not active: await self._update("wallets", wallet, {"depleted_at": _now()}, tx)
+            rid = await self._next_id("results", tx)
+            await self._insert("results", {"id": rid, "match_id": match_id, "winner": winner, "details": details, "published_by": admin_id, "created_at": _now()}, tx)
+            await self._update("matches", match, {"status": "finished"}, tx)
+            await self._audit(admin_id, "publish_result", match_id, winner, tx)
+        return "ok"
+
+    async def set_match_live(self, match_id: int, admin_id: int) -> tuple[str, int]:
+        async with self.store.transaction() as tx:
+            match = await self._one("matches", "id", match_id, tx)
+            if not match: return "not_found", 0
+            if match.get("status") != "scheduled": return "invalid_status", 0
+            waiting = [b for b in await self._rows("bets", tx) if b.get("match_id") == match_id and b.get("status") == "waiting"]
+            wallets = {w["telegram_id"]: w for w in await self._rows("wallets", tx)}
+            for bet in waiting:
+                wallet = wallets.get(bet["user_id"])
+                if wallet: await self._update("wallets", wallet, {"balance": int(wallet["balance"]) + int(bet["amount"])}, tx)
+                ident = await self._next_id("wallet_transactions", tx)
+                await self._insert("wallet_transactions", {"id": ident, "user_id": bet["user_id"], "amount": bet["amount"], "kind": "refund", "details": f"Reembolso: el Tope #{match_id} comenzó sin rival", "created_at": _now()}, tx)
+                await self._update("bets", bet, {"status": "refunded", "settled_at": _now()}, tx)
+            await self._update("matches", match, {"status": "live"}, tx)
+            await self._audit(admin_id, "start_match", match_id, "Apuestas cerradas", tx)
+        return "ok", len(waiting)
+
+    async def get_wallet(self, telegram_id: int) -> Any:
+        wallet = await self._one("wallets", "telegram_id", telegram_id)
+        return {k: wallet.get(k) for k in ("balance", "depleted_at")} if wallet else None
+
+    async def claim_recharge(self, telegram_id: int) -> tuple[str, int]:
+        async with self.store.transaction() as tx:
+            wallet = await self._one("wallets", "telegram_id", telegram_id, tx)
+            if not wallet: return "wallet_not_found", 0
+            balance = int(wallet.get("balance", 0))
+            if balance > 0: return "not_empty", balance
+            active = [b for b in await self._rows("bets", tx) if b.get("user_id") == telegram_id and b.get("status") in ("waiting", "matched")]
+            if active: return "active_bets", 0
+            depleted = wallet.get("depleted_at")
+            now = datetime.now(timezone.utc)
+            if not depleted:
+                await self._update("wallets", wallet, {"depleted_at": _now()}, tx)
+                return "waiting", 20
+            try:
+                then = datetime.fromisoformat(depleted.replace("Z", "+00:00"))
+                if then.tzinfo is None: then = then.replace(tzinfo=timezone.utc)
+                elapsed = int((now - then).total_seconds())
+            except (ValueError, TypeError):
+                elapsed = 0
+            if elapsed < 1200: return "waiting", max(1, 1200 - elapsed)
+            await self._update("wallets", wallet, {"balance": 500, "depleted_at": None}, tx)
+            ident = await self._next_id("wallet_transactions", tx)
+            await self._insert("wallet_transactions", {"id": ident, "user_id": telegram_id, "amount": 500, "kind": "recharge", "details": "Recarga gratuita de prueba", "created_at": _now()}, tx)
+        return "ok", 500
+
+    async def place_bet(self, match_id: int, user_id: int, side: str, amount: int) -> dict[str, Any]:
+        side = side.upper()
+        if amount < 10 or amount % 10: return {"status": "invalid_amount"}
+        if side not in ("A", "B"): return {"status": "invalid_side"}
+        async with self.store.transaction() as tx:
+            match = await self._one("matches", "id", match_id, tx)
+            if not match: return {"status": "match_not_found"}
+            if match.get("status") != "scheduled": return {"status": "betting_closed"}
+            if len(re.split(r"\s+vs\.?\s+", match.get("title", ""), maxsplit=1, flags=re.I)) != 2: return {"status": "invalid_match_title"}
+            existing = [b for b in await self._rows("bets", tx) if b.get("match_id") == match_id]
+            if any(b.get("user_id") == user_id for b in existing): return {"status": "already_bet"}
+            wallet = await self._one("wallets", "telegram_id", user_id, tx)
+            if not wallet or int(wallet.get("balance", 0)) < amount: return {"status": "insufficient_balance"}
+            candidates = [b for b in existing if b.get("robot_side") != side and b.get("amount") == amount and b.get("status") == "waiting"]
+            opponent = min(candidates, key=lambda b: (b.get("created_at", ""), int(b["id"]))) if candidates else None
+            await self._update("wallets", wallet, {"balance": int(wallet["balance"]) - amount, "depleted_at": _now() if int(wallet["balance"]) - amount == 0 else wallet.get("depleted_at")}, tx)
+            tid = await self._next_id("wallet_transactions", tx)
+            await self._insert("wallet_transactions", {"id": tid, "user_id": user_id, "amount": -amount, "kind": "bet_lock", "details": f"Apuesta en Tope #{match_id}", "created_at": _now()}, tx)
+            ident = await self._next_id("bets", tx)
+            bet = {"id": ident, "match_id": match_id, "user_id": user_id, "robot_side": side, "amount": amount, "status": "matched" if opponent else "waiting", "opponent_bet_id": opponent["id"] if opponent else None, "created_at": _now(), "settled_at": None}
+            await self._insert("bets", bet, tx)
+            if opponent:
+                await self._update("bets", opponent, {"status": "matched", "opponent_bet_id": ident}, tx)
+        return {"status": "matched" if opponent else "waiting", "bet_id": ident, "opponent_user_id": opponent.get("user_id") if opponent else None, "amount": amount, "side": side}
+
+    async def get_match_for_betting(self, match_id: int) -> Any:
+        match = await self._one("matches", "id", match_id)
+        return {k: match.get(k) for k in ("id", "title", "status")} if match else None
+
+    async def get_bet_market(self, match_id: int) -> list[dict[str, Any]]:
+        groups: dict[tuple[str, int], int] = {}
+        for bet in await self._rows("bets"):
+            if bet.get("match_id") == match_id and bet.get("status") == "waiting":
+                key = (bet["robot_side"], int(bet["amount"]))
+                groups[key] = groups.get(key, 0) + 1
+        return [{"robot_side": side, "amount": amount, "total": total} for (side, amount), total in sorted(groups.items(), key=lambda x: (-x[0][1], x[0][0]))]
+
+    async def get_admin_commissions(self) -> dict[str, Any]:
+        rows = await self._rows("bet_commissions")
+        return {"total": sum(int(r.get("amount", 0)) for r in rows), "pairs": len(rows)}
+
+    async def list_user_bets(self, user_id: int, limit: int = 20) -> list[Any]:
+        matches = {r["id"]: r for r in await self._rows("matches")}
+        rows = []
+        for bet in await self._rows("bets"):
+            match = matches.get(bet.get("match_id"))
+            if bet.get("user_id") == user_id and match:
+                rows.append({**bet, "title": match["title"], "match_status": match["status"]})
+        return sorted(rows, key=lambda r: int(r["id"]), reverse=True)[:limit]
+
+    async def list_results(self, limit: int = 10) -> list[Any]:
+        matches = {r["id"]: r for r in await self._rows("matches")}
+        rows = [{**result, "title": matches[result["match_id"]]["title"], "game": matches[result["match_id"]]["game"]}
+                for result in await self._rows("results") if result.get("match_id") in matches]
+        return sorted(rows, key=lambda r: int(r["id"]), reverse=True)[:limit]

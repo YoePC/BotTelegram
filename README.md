@@ -5,7 +5,9 @@ Primera versión gratuita del bot para organizar competencias de robots virtuale
 ## Qué incluye
 
 - Registro automático de usuarios de Telegram.
-- Consulta de combates, transmisiones y resultados.
+- Consulta de competencias abiertas, combates, transmisiones y resultados.
+- Registro de robots por usuario e inscripción en competencias.
+- Lista pública de robots participantes.
 - Perfil básico.
 - Comandos administrativos protegidos por una lista de IDs.
 - Base de datos SQLite local: no requiere Supabase, Appwrite ni tarjeta de crédito.
@@ -78,7 +80,12 @@ Mantén esa ventana abierta mientras quieras que el bot esté funcionando. Si ap
 - `/start` — iniciar el bot.
 - `/ayuda` — ver ayuda.
 - `/id` — mostrar tu ID numérico de Telegram.
-- `/competencias` — estado de la sección de competencias.
+- `/competencias` — competencias abiertas y activas.
+- `/competencia ID` — detalles de una competencia.
+- `/registrar_robot Nombre | Descripción` — registrar tu robot.
+- `/mis_robots` — ver tus robots registrados.
+- `/inscribir_robot ID_COMPETENCIA | ID_ROBOT` — inscribir un robot.
+- `/participantes ID_COMPETENCIA` — ver los robots inscritos.
 - `/combates` — próximos combates y combates en curso.
 - `/transmisiones` — enlaces de transmisiones publicados.
 - `/resultados` — resultados publicados.
@@ -88,6 +95,8 @@ Mantén esa ventana abierta mientras quieras que el bot esté funcionando. Si ap
 
 Configura tu ID en `ADMIN_IDS` antes de usarlos.
 
+- `/nueva_competencia Nombre | Descripción | Fecha de inicio | Fecha de fin`
+- `/estado_competencia ID | abierta/activa/finalizada/cancelada`
 - `/nuevo_combate Robot Rojo vs Robot Azul | Juego | 2026-12-20 19:00`
 - `/transmision ID_COMBATE | YouTube | https://...`
 - `/resultado ID_COMBATE | Robot ganador | Detalles opcionales`
@@ -102,7 +111,7 @@ La base de datos se guarda en `data/robot_arena.db`. Para hacer una copia de seg
 
 - Panel administrativo web.
 - Edición y cancelación de combates.
-- Registro de robots y perfiles públicos.
+- Asociación de combates a competencias y clasificación.
 - Publicación automática de avisos.
 - Copias de seguridad guiadas.
 

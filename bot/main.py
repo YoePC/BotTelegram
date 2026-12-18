@@ -222,7 +222,7 @@ async def main() -> None:
                 return
             draft["title"] = value
             draft["step"] = "game"
-            await message.answer("🎮 ¿En qué País será el Tope?")
+            await message.answer("🌎 ¿De qué País será el Tope?")
             return
         if draft["step"] == "game":
             if not value:
@@ -296,7 +296,7 @@ async def main() -> None:
         await callback.message.answer(
             f"✅ ¡Tope creado correctamente!\n\n"
             f"🐓 {draft['title']}\n"
-            f"🎮 País: {draft['game']}\n"
+            f"🌎 País: {draft['game']}\n"
             f"📅 Fecha: {draft['scheduled_at']}"
             f"{competition_note}\n\n"
             "El Tope ya aparece en la lista de Topes.",
@@ -444,7 +444,7 @@ async def main() -> None:
         lines = ["🎟 TUS APUESTAS"]
         for item in items:
             lines.append(
-                f"\nCombate #{item['match_id']} — {item['title']}\n"
+                f"\nTope #{item['match_id']} — {item['title']}\n"
                 f"Gallo elegido: {'A' if item['robot_side'] == 'A' else 'B'} | "
                 f"Cantidad: {item['amount']} puntos\n"
                 f"Estado: {labels[item['status']]}"
@@ -652,7 +652,7 @@ async def main() -> None:
             await message.answer(f"No existe el Gallo #{robot_id}.")
             return
 
-        robot = profile["Gallo"]
+        robot = profile["robot"]
         owner = f"@{robot['username']}" if robot["username"] else robot["first_name"]
         lines = [
             f"🐓 PERFIL — {robot['name']}",
@@ -892,7 +892,7 @@ async def main() -> None:
         lines = ["📺 TRANSMISIONES"]
         for item in items:
             lines.append(
-                f"\nCombate #{item['match_id']}: {item['title']}\n"
+                f"\nTope #{item['match_id']}: {item['title']}\n"
                 f"Plataforma: {item['platform']}\n{item['url']}"
             )
         await message.answer("\n".join(lines), disable_web_page_preview=True)
@@ -909,7 +909,7 @@ async def main() -> None:
         for item in items:
             detail = f"\nDetalles: {item['details']}" if item["details"] else ""
             lines.append(
-                f"\nCombate #{item['match_id']}: {item['title']}\n"
+                f"\nTope #{item['match_id']}: {item['title']}\n"
                 f"Ganador: {item['winner']}{detail}"
             )
         await message.answer("\n".join(lines))
@@ -1018,7 +1018,7 @@ async def main() -> None:
         competition_note = f"\nCompetencia: #{competition_id}" if competition_id else "\nEste Tope no está asociado a una competencia."
         await message.answer(
             f"✅ Tope creado con el ID #{match_id}.\n"
-            f"{title}\nJuego: {game}\nFecha: {scheduled_at}{competition_note}"
+            f"{title}\nPaís: {game}\nFecha: {scheduled_at}{competition_note}"
         )
 
     @dp.message(Command("comisiones"))

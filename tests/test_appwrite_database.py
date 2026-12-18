@@ -60,6 +60,40 @@ class AppwriteDatabaseTests(unittest.TestCase):
             self.assertEqual(len(self.store.tables["wallets"]), 2)
         asyncio.run(run())
 
+    def test_register_existing_appwrite_row_shape(self):
+        async def run():
+            self.store.tables["users"]["101"] = {
+                "$id": "101",
+                "$tableId": "users",
+                "data": {
+                    "telegram_id": 101,
+                    "username": "old_name",
+                    "first_name": "Old Name",
+                    "created_at": "2026-01-01T00:00:00+00:00",
+                },
+            }
+            self.store.tables["wallets"]["101"] = {
+                "$id": "101",
+                "$tableId": "wallets",
+                "data": {
+                    "telegram_id": 101,
+                    "balance": 725,
+                    "depleted_at": None,
+                    "created_at": "2026-01-01T00:00:00+00:00",
+                },
+            }
+
+            await self.db.register_user(101, "new_name", "Updated Name")
+
+            user = self.store.tables["users"]["101"]
+            wallet = self.store.tables["wallets"]["101"]
+            self.assertEqual(user["username"], "new_name")
+            self.assertEqual(user["first_name"], "Updated Name")
+            self.assertEqual(wallet["balance"], 725)
+            self.assertEqual(self.store.transaction_count, 0)
+
+        asyncio.run(run())
+
     def test_fifo_matching_and_atomic_settlement(self):
         async def run():
             await self.db.register_user(101, "alpha", "Alpha")

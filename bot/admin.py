@@ -63,7 +63,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if isinstance(target, Message):
             await target.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
         else:
-            await target.message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+            await target.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
             if answer_callback:
                 await target.answer(answer_callback)
 
@@ -176,7 +176,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         else:
             for item in selected[:35]:
                 body.append(f"#{item['id']} · {item['title']}\n🌎 {item['game']} · 📅 {item['scheduled_at']}")
-        await callback.message.answer("\n".join(body), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        await callback.message.edit_text("\n".join(body), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
         await callback.answer()
 
     @dp.callback_query(F.data == "admincompetitions")
@@ -194,7 +194,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if not competitions:
             lines.append("Todavía no hay competencias.")
         rows.append([InlineKeyboardButton(text="⬅️ Volver al panel", callback_data="adminhome")])
-        await callback.message.answer("\n\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        await callback.message.edit_text("\n\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
         await callback.answer()
 
     @dp.callback_query(F.data == "admincompetitionhelp")
@@ -202,7 +202,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if callback.from_user.id not in settings.admin_ids:
             await callback.answer("No autorizado.", show_alert=True)
             return
-        await callback.message.answer(
+        await callback.message.edit_text(
             "Para crear una competencia, envía:\n"
             "/nueva_competencia Nombre | Descripción | Fecha de inicio | Fecha de fin"
         )
@@ -226,7 +226,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         ]
         rows = [[InlineKeyboardButton(text=label, callback_data=f"adminsetcomp:{competition_id}:{status}")] for label, status in options]
         rows.append([InlineKeyboardButton(text="⬅️ Volver", callback_data="admincompetitions")])
-        await callback.message.answer(
+        await callback.message.edit_text(
             f"🏆 {competition['name']}\nEstado actual: {competition['status']}\n\nSelecciona el nuevo estado:",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
         )
@@ -246,7 +246,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if not saved:
             await callback.answer("No se pudo actualizar la competencia.", show_alert=True)
             return
-        await callback.message.answer("✅ Estado de la competencia actualizado.")
+        await callback.message.edit_text("✅ Estado de la competencia actualizado.")
         await callback.answer("Actualizado.")
 
     @dp.callback_query(F.data.startswith("adminmatchinfo:"))
@@ -259,7 +259,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if not match:
             await callback.answer("Tope no encontrado.", show_alert=True)
             return
-        await callback.message.answer(f"🏁 {match['title']}\nPaís: {match['game']}\nEstado: {match['status']}")
+        await callback.message.edit_text(f"🏁 {match['title']}\nPaís: {match['game']}\nEstado: {match['status']}")
         await callback.answer()
 
     async def start_match_wizard(message: Message) -> None:
@@ -277,7 +277,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="❌ Cancelar", callback_data="admincreatecancel")]
         ])
-        await callback.message.answer(
+        await callback.message.edit_text(
             "➕ CREAR Tope\n\nEscribe los nombres de los Gallos así:\nGallo Rojo vs Gallo Azul",
             reply_markup=kb
         )
@@ -290,7 +290,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             await callback.answer("No autorizado.", show_alert=True)
             return
         admin_match_drafts.pop(callback.from_user.id, None)
-        await callback.message.answer("Creación de Tope cancelada.")
+        await callback.message.edit_text("Creación de Tope cancelada.")
         await callback.answer()
     
     
@@ -393,7 +393,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if competition_id is not None:
             competition = await db.get_competition(competition_id)
             competition_note = f"\n🏆 Competencia: {competition['name']}" if competition else ""
-        await callback.message.answer(
+        await callback.message.edit_text(
             f"✅ ¡Tope creado correctamente!\n\n"
             f"🐓 {draft['title']}\n"
             f"🌎 País: {draft['game']}\n"
@@ -414,9 +414,9 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         status, refunded = await db.set_match_live(match_id, callback.from_user.id)
         if status == "ok":
             match = await db.get_match_for_betting(match_id)
-            await callback.message.answer(f"🔴 Tope iniciado: {match['title']}\nApuestas sin rival reembolsadas: {refunded}.")
+            await callback.message.edit_text(f"🔴 Tope iniciado: {match['title']}\nApuestas sin rival reembolsadas: {refunded}.")
         else:
-            await callback.message.answer("No se pudo iniciar el Tope; quizá ya cambió de estado.")
+            await callback.message.edit_text("No se pudo iniciar el Tope; quizá ya cambió de estado.")
         await callback.answer()
     
     
@@ -439,7 +439,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             [InlineKeyboardButton(text=f"🏆 {parts[1]}", callback_data=f"adminwin:{match_id}:B")],
             [InlineKeyboardButton(text="🤝 Empate / Cancelar", callback_data=f"adminwin:{match_id}:D")],
         ])
-        await callback.message.answer(f"Selecciona el resultado de:\n{match['title']}", reply_markup=kb)
+        await callback.message.edit_text(f"Selecciona el resultado de:\n{match['title']}", reply_markup=kb)
         await callback.answer()
     
     
@@ -458,9 +458,9 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         winner = "Empate" if choice == "D" else parts[0 if choice == "A" else 1]
         result = await db.publish_result(match_id, winner, "", callback.from_user.id)
         if result == "ok":
-            await callback.message.answer(f"🏁 Resultado publicado.\n{match['title']}\nResultado: {winner}")
+            await callback.message.edit_text(f"🏁 Resultado publicado.\n{match['title']}\nResultado: {winner}")
         else:
-            await callback.message.answer(f"No se pudo publicar el resultado: {result}.")
+            await callback.message.edit_text(f"No se pudo publicar el resultado: {result}.")
         await callback.answer()
     
     
@@ -470,7 +470,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             await callback.answer("No autorizado.", show_alert=True)
             return
         totals = await db.get_admin_commissions()
-        await callback.message.answer(f"📊 Comisiones virtuales\nTotal: {totals['total']} puntos\nParejas liquidadas: {totals['pairs']}")
+        await callback.message.edit_text(f"📊 Comisiones virtuales\nTotal: {totals['total']} puntos\nParejas liquidadas: {totals['pairs']}")
         await callback.answer()
     
     

@@ -195,6 +195,61 @@ class Database:
             )
             return await cursor.fetchall()
 
+    async def get_competition_standings(self, competition_id: int) -> list[dict[str, Any]]:
+        """Calcula la tabla usando solo resultados válidos de combates finalizados."""
+        import re
+
+        async with self.connect() as db:
+            cursor = await db.execute(
+                """
+                SELECT robots.id, robots.name
+                FROM competition_robots
+                JOIN robots ON robots.id = competition_robots.robot_id
+                WHERE competition_robots.competition_id = ?
+                ORDER BY robots.name COLLATE NOCASE
+                """,
+                (competition_id,),
+            )
+            robots = await cursor.fetchall()
+            standings = {
+                row["name"].casefold(): {
+                    "robot_id": row["id"], "name": row["name"],
+                    "played": 0, "wins": 0, "losses": 0, "points": 0,
+                }
+                for row in robots
+            }
+            cursor = await db.execute(
+                """
+                SELECT matches.title, results.winner
+                FROM matches
+                JOIN results ON results.match_id = matches.id
+                WHERE matches.competition_id = ? AND matches.status = 'finished'
+                """,
+                (competition_id,),
+            )
+            results = await cursor.fetchall()
+
+        for result in results:
+            participants = re.split(r"\\s+vs\\.?\\s+", result["title"], maxsplit=1, flags=re.IGNORECASE)
+            if len(participants) != 2:
+                continue
+            left, right = (name.strip().casefold() for name in participants)
+            winner = result["winner"].strip().casefold()
+            if left not in standings or right not in standings or winner not in (left, right):
+                continue
+            standings[left]["played"] += 1
+            standings[right]["played"] += 1
+            winner_row = standings[winner]
+            loser_row = standings[right if winner == left else left]
+            winner_row["wins"] += 1
+            winner_row["points"] += 3
+            loser_row["losses"] += 1
+
+        return sorted(
+            standings.values(),
+            key=lambda item: (-item["points"], -item["wins"], -item["played"], item["name"].casefold()),
+        )
+
     async def set_competition_status(self, competition_id: int, status: str, admin_id: int) -> bool:
         async with self.connect() as db:
             cursor = await db.execute("UPDATE competitions SET status = ? WHERE id = ?", (status, competition_id))

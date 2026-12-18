@@ -584,7 +584,7 @@ class Database:
                 return "already_finished"
 
             participants = re.split(
-                r"\\s+vs\\.?\\s+", match["title"], maxsplit=1, flags=re.IGNORECASE
+                r"\s+vs\.?\s+", match["title"], maxsplit=1, flags=re.IGNORECASE
             )
             if len(participants) != 2:
                 await db.rollback()
@@ -820,7 +820,7 @@ class Database:
                 return {"status": "betting_closed"}
 
             participants = re.split(
-                r"\\s+vs\\.?\\s+", match["title"], maxsplit=1, flags=re.IGNORECASE
+                r"\s+vs\.?\s+", match["title"], maxsplit=1, flags=re.IGNORECASE
             )
             if len(participants) != 2:
                 await db.rollback()

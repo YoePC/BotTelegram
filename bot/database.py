@@ -156,6 +156,79 @@ class Database:
             )
             return await cursor.fetchall()
 
+    async def get_robot_profile(self, robot_id: int) -> dict[str, Any] | None:
+        """Devuelve estadísticas e historial del robot a partir de resultados válidos."""
+        import re
+
+        async with self.connect() as db:
+            cursor = await db.execute(
+                """
+                SELECT robots.*, users.first_name, users.username
+                FROM robots
+                JOIN users ON users.telegram_id = robots.owner_telegram_id
+                WHERE robots.id = ?
+                """,
+                (robot_id,),
+            )
+            robot = await cursor.fetchone()
+            if not robot:
+                return None
+
+            cursor = await db.execute(
+                """
+                SELECT matches.id, matches.title, matches.game, matches.scheduled_at,
+                       results.winner, results.details,
+                       competitions.name AS competition_name
+                FROM matches
+                JOIN results ON results.match_id = matches.id
+                LEFT JOIN competitions ON competitions.id = matches.competition_id
+                WHERE matches.status = 'finished'
+                ORDER BY matches.scheduled_at DESC, matches.id DESC
+                """
+            )
+            completed_matches = await cursor.fetchall()
+
+        import re
+        history = []
+        robot_name = robot["name"].strip().casefold()
+        wins = 0
+        losses = 0
+        for match in completed_matches:
+            participants = re.split(
+                r"\\s+vs\\.?\\s+", match["title"], maxsplit=1, flags=re.IGNORECASE
+            )
+            if len(participants) != 2:
+                continue
+            left, right = (name.strip().casefold() for name in participants)
+            winner = match["winner"].strip().casefold()
+            if robot_name not in (left, right) or winner not in (left, right):
+                continue
+            won = winner == robot_name
+            if won:
+                wins += 1
+            else:
+                losses += 1
+            history.append({
+                "match_id": match["id"],
+                "title": match["title"],
+                "game": match["game"],
+                "scheduled_at": match["scheduled_at"],
+                "winner": match["winner"],
+                "details": match["details"],
+                "competition_name": match["competition_name"],
+                "won": won,
+            })
+
+        played = wins + losses
+        return {
+            "robot": robot,
+            "played": played,
+            "wins": wins,
+            "losses": losses,
+            "win_rate": (wins / played * 100) if played else 0,
+            "history": history[:10],
+        }
+
     async def register_robot_for_competition(self, competition_id: int, robot_id: int, owner_telegram_id: int) -> str:
         async with self.connect() as db:
             cursor = await db.execute("SELECT status FROM competitions WHERE id = ?", (competition_id,))

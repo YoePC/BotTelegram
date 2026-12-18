@@ -256,7 +256,7 @@ async def main() -> None:
                 InlineKeyboardButton(text="❌ Cancelar", callback_data="admincreatecancel")
             ])
             await message.answer(
-                "🏆 ¿A qué competencia pertenece este combate?\\n"
+                "🏆 ¿A qué competencia pertenece este combate?\n"
                 "También puedes crearlo sin asociarlo a una competencia.",
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
             )
@@ -287,18 +287,18 @@ async def main() -> None:
 
         admin_match_drafts.pop(callback.from_user.id, None)
         competition_note = (
-            f"\\n🏆 Competencia: {draft.get('competition_name', '')}"
-            if competition_id is not None else "\\n📌 Sin competencia asociada"
+            f"\n🏆 Competencia: {draft.get('competition_name', '')}"
+            if competition_id is not None else "\n📌 Sin competencia asociada"
         )
         if competition_id is not None:
             competition = await db.get_competition(competition_id)
-            competition_note = f"\\n🏆 Competencia: {competition['name']}" if competition else ""
+            competition_note = f"\n🏆 Competencia: {competition['name']}" if competition else ""
         await callback.message.answer(
-            f"✅ ¡Combate creado correctamente!\\n\\n"
-            f"🥊 {draft['title']}\\n"
-            f"🎮 Videojuego: {draft['game']}\\n"
+            f"✅ ¡Combate creado correctamente!\n\n"
+            f"🥊 {draft['title']}\n"
+            f"🎮 Videojuego: {draft['game']}\n"
             f"📅 Fecha: {draft['scheduled_at']}"
-            f"{competition_note}\\n\\n"
+            f"{competition_note}\n\n"
             "El combate ya aparece en la lista de combates.",
             reply_markup=main_keyboard()
         )

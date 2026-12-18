@@ -58,7 +58,7 @@ async def main() -> None:
             "Escribe /ayuda para ver los comandos."
         )
 
-    @dp.message(Command(["ayuda", "help"]))
+    @dp.message(Command("ayuda", "help"))
     async def help_command(message: Message) -> None:
         await register(message)
         await message.answer(build_help_text())

@@ -1,4 +1,4 @@
-"""Crea en Appwrite TablesDB el esquema inicial de GalloFight.
+""""Crea en Appwrite TablesDB el esquema inicial de GalloFight.
 
 Ejecutar desde la raíz del repositorio:
     python -m scripts.setup_appwrite
@@ -149,8 +149,9 @@ def create_column_if_missing(
     required: bool,
     size: int | None,
 ) -> None:
+    # El SDK Python usa "big_int" (dos palabras) para el método BigInt.
     method_name = {
-        "bigint": "create_bigint_column",
+        "bigint": "create_big_int_column",
         "integer": "create_integer_column",
         "varchar": "create_varchar_column",
         "text": "create_text_column",

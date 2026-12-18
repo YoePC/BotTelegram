@@ -88,7 +88,8 @@ Mantén esa ventana abierta mientras quieras que el bot esté funcionando. Si ap
 - `/robot ID` — consultar perfil, estadísticas e historial de un robot.
 - `/inscribir_robot ID_COMPETENCIA | ID_ROBOT` — inscribir un robot.
 - `/participantes ID_COMPETENCIA` — ver los robots inscritos.
-- `/clasificacion ID_COMPETENCIA` — ver la tabla de posiciones.
+- `/clasificacion ID_COMPETENCIA` — ver la tabla de posiciones de una competencia.
+- `/ranking` — ranking global de todos los robots, sumando sus resultados en todas las competencias y combates sin competencia.
 - `/combates` — próximos combates y combates en curso.
 - `/combates_competencia ID` — consultar los combates de una competencia.
 - `/transmisiones` — enlaces de transmisiones publicados.
@@ -97,7 +98,9 @@ Mantén esa ventana abierta mientras quieras que el bot esté funcionando. Si ap
 
 ## Clasificación de competencias
 
-La clasificación se consulta con `/clasificacion ID_COMPETENCIA`. Cada victoria suma 3 puntos y cada derrota 0. Solo se cuentan combates finalizados cuyo título tenga el formato `Nombre del robot A vs Nombre del robot B`, donde ambos robots estén inscritos en esa competencia y el ganador coincida exactamente con el nombre registrado (sin distinguir mayúsculas/minúsculas). Los robots inscritos aparecen aunque todavía no tengan resultados.
+La clasificación de cada torneo se consulta con `/clasificacion ID_COMPETENCIA`. Cada victoria suma 3 puntos y cada derrota 0. Solo se cuentan combates finalizados cuyo título tenga el formato `Nombre del robot A vs Nombre del robot B`, donde ambos robots estén inscritos en esa competencia y el ganador coincida con el nombre registrado (sin distinguir mayúsculas/minúsculas). Los robots inscritos aparecen aunque todavía no tengan resultados.
+
+El ranking global se consulta con `/ranking`. Suma los resultados válidos de todas las competencias y de los combates que no estén asociados a una competencia. Ordena por puntos, victorias, efectividad y combates disputados.
 
 ## Comandos de administrador
 

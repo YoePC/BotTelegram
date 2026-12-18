@@ -1,7 +1,6 @@
 """Configuración centralizada del cliente servidor de Appwrite.
 
-La creación del cliente no activa Appwrite como almacenamiento del bot.
-El runtime seguirá usando SQLite hasta completar la migración de dominio.
+El cliente se comparte entre la capa de acceso y el backend de dominio Appwrite.
 """
 from appwrite.client import Client
 from appwrite.services.tables_db import TablesDB

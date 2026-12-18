@@ -891,6 +891,13 @@ class Database:
                 "amount": amount, "side": side,
             }
 
+    async def get_match_for_betting(self, match_id: int) -> Any:
+        async with self.connect() as db:
+            cursor = await db.execute(
+                "SELECT id, title, status FROM matches WHERE id = ?", (match_id,)
+            )
+            return await cursor.fetchone()
+
     async def get_bet_market(self, match_id: int) -> list[dict[str, Any]]:
         async with self.connect() as db:
             cursor = await db.execute(

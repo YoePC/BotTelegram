@@ -68,9 +68,135 @@ class Database:
                     details TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
+
+                CREATE TABLE IF NOT EXISTS competitions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    starts_at TEXT NOT NULL DEFAULT '',
+                    ends_at TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'registration'
+                        CHECK(status IN ('registration', 'active', 'finished', 'cancelled')),
+                    created_by INTEGER NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE TABLE IF NOT EXISTS robots (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    owner_telegram_id INTEGER NOT NULL REFERENCES users(telegram_id),
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(owner_telegram_id, name)
+                );
+
+                CREATE TABLE IF NOT EXISTS competition_robots (
+                    competition_id INTEGER NOT NULL REFERENCES competitions(id) ON DELETE CASCADE,
+                    robot_id INTEGER NOT NULL REFERENCES robots(id) ON DELETE CASCADE,
+                    registered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (competition_id, robot_id)
+                );
                 """
             )
             await db.commit()
+
+    async def create_competition(self, name: str, description: str, starts_at: str, ends_at: str, admin_id: int) -> int:
+        async with self.connect() as db:
+            cursor = await db.execute(
+                "INSERT INTO competitions (name, description, starts_at, ends_at, created_by) VALUES (?, ?, ?, ?, ?)",
+                (name, description, starts_at, ends_at, admin_id),
+            )
+            competition_id = int(cursor.lastrowid)
+            await db.execute(
+                "INSERT INTO audit_logs (admin_id, action, target_id, details) VALUES (?, ?, ?, ?)",
+                (admin_id, "create_competition", competition_id, name),
+            )
+            await db.commit()
+            return competition_id
+
+    async def list_competitions(self, include_all: bool = False) -> list[Any]:
+        async with self.connect() as db:
+            query = "SELECT * FROM competitions"
+            if not include_all:
+                query += " WHERE status IN ('registration', 'active')"
+            cursor = await db.execute(query + " ORDER BY id DESC LIMIT 20")
+            return await cursor.fetchall()
+
+    async def get_competition(self, competition_id: int) -> Any:
+        async with self.connect() as db:
+            cursor = await db.execute("SELECT * FROM competitions WHERE id = ?", (competition_id,))
+            return await cursor.fetchone()
+
+    async def create_robot(self, name: str, description: str, owner_telegram_id: int) -> str:
+        async with self.connect() as db:
+            try:
+                cursor = await db.execute(
+                    "INSERT INTO robots (name, description, owner_telegram_id) VALUES (?, ?, ?)",
+                    (name, description, owner_telegram_id),
+                )
+                await db.commit()
+                return str(cursor.lastrowid)
+            except aiosqlite.IntegrityError:
+                return "duplicate"
+
+    async def list_user_robots(self, owner_telegram_id: int) -> list[Any]:
+        async with self.connect() as db:
+            cursor = await db.execute(
+                "SELECT * FROM robots WHERE owner_telegram_id = ? ORDER BY id DESC",
+                (owner_telegram_id,),
+            )
+            return await cursor.fetchall()
+
+    async def register_robot_for_competition(self, competition_id: int, robot_id: int, owner_telegram_id: int) -> str:
+        async with self.connect() as db:
+            cursor = await db.execute("SELECT status FROM competitions WHERE id = ?", (competition_id,))
+            competition = await cursor.fetchone()
+            if not competition:
+                return "competition_not_found"
+            if competition["status"] != "registration":
+                return "registration_closed"
+            cursor = await db.execute(
+                "SELECT id FROM robots WHERE id = ? AND owner_telegram_id = ?",
+                (robot_id, owner_telegram_id),
+            )
+            if not await cursor.fetchone():
+                return "robot_not_found"
+            try:
+                await db.execute(
+                    "INSERT INTO competition_robots (competition_id, robot_id) VALUES (?, ?)",
+                    (competition_id, robot_id),
+                )
+                await db.commit()
+                return "ok"
+            except aiosqlite.IntegrityError:
+                return "already_registered"
+
+    async def list_competition_robots(self, competition_id: int) -> list[Any]:
+        async with self.connect() as db:
+            cursor = await db.execute(
+                """
+                SELECT robots.id, robots.name, robots.description, users.first_name, users.username
+                FROM competition_robots
+                JOIN robots ON robots.id = competition_robots.robot_id
+                JOIN users ON users.telegram_id = robots.owner_telegram_id
+                WHERE competition_robots.competition_id = ?
+                ORDER BY robots.id
+                """,
+                (competition_id,),
+            )
+            return await cursor.fetchall()
+
+    async def set_competition_status(self, competition_id: int, status: str, admin_id: int) -> bool:
+        async with self.connect() as db:
+            cursor = await db.execute("UPDATE competitions SET status = ? WHERE id = ?", (status, competition_id))
+            if cursor.rowcount == 0:
+                return False
+            await db.execute(
+                "INSERT INTO audit_logs (admin_id, action, target_id, details) VALUES (?, ?, ?, ?)",
+                (admin_id, "update_competition_status", competition_id, status),
+            )
+            await db.commit()
+            return True
 
     async def register_user(
         self, telegram_id: int, username: str | None, first_name: str

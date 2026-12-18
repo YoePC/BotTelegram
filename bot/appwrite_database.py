@@ -47,8 +47,16 @@ def _dict(row: Any) -> dict[str, Any]:
             }
 
     nested = raw.get("data")
-    values = dict(nested) if isinstance(nested, dict) else {}
-    values.update({k: v for k, v in raw.items() if not k.startswith("$") and k != "data"})
+    if isinstance(nested, dict):
+        # En la respuesta TablesDB, "id" en la raíz puede ser el identificador
+        # técnico de la fila, no una columna de la tabla. Cuando existe "data",
+        # las columnas válidas están dentro de ese objeto.
+        values = dict(nested)
+    else:
+        values = {
+            k: v for k, v in raw.items()
+            if not k.startswith("$") and k != "data"
+        }
     row_id = raw.get("$id") or raw.get("id")
     if row_id is not None:
         values["_row_id"] = str(row_id)

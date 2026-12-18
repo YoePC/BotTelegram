@@ -13,7 +13,11 @@ logger = logging.getLogger("gallofight.admin")
 
 def admin_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
-        keyboard=[[KeyboardButton(text="🛠 Panel admin")]],
+        keyboard=[
+            [KeyboardButton(text="🏠 Inicio"), KeyboardButton(text="📋 Topes")],
+            [KeyboardButton(text="🏆 Competencias"), KeyboardButton(text="📊 Comisiones")],
+            [KeyboardButton(text="➕ Crear Tope"), KeyboardButton(text="❔ Ayuda")],
+        ],
         resize_keyboard=True,
         input_field_placeholder="Administración de GalloFight",
     )
@@ -28,26 +32,242 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
 
     admin_match_drafts: dict[int, dict[str, str]] = {}
 
-    @dp.message(Command("start", "admin"))
+    async def show_admin_dashboard(target, answer_callback=None) -> None:
+        matches = await db.list_matches()
+        competitions = await db.list_competitions(include_all=True)
+        scheduled = [item for item in matches if item["status"] == "scheduled"]
+        live = [item for item in matches if item["status"] == "live"]
+        finished = [item for item in matches if item["status"] == "finished"]
+        rows = [
+            [InlineKeyboardButton(text="➕ Crear Tope", callback_data="admincreate")],
+            [
+                InlineKeyboardButton(text=f"🗓 Programados ({len(scheduled)})", callback_data="adminmatches:scheduled"),
+                InlineKeyboardButton(text=f"🔴 En vivo ({len(live)})", callback_data="adminmatches:live"),
+            ],
+            [
+                InlineKeyboardButton(text=f"🏁 Finalizados ({len(finished)})", callback_data="adminmatches:finished"),
+                InlineKeyboardButton(text=f"🏆 Competencias ({len(competitions)})", callback_data="admincompetitions"),
+            ],
+            [InlineKeyboardButton(text="📊 Comisiones", callback_data="admincomm")],
+            [InlineKeyboardButton(text="🔄 Actualizar", callback_data="adminhome")],
+        ]
+        text = (
+            "🛠 PANEL DE ADMINISTRACIÓN — GALLOFIGHT\n\n"
+            f"🐓 Topes totales: {len(matches)}\n"
+            f"🗓 Programados: {len(scheduled)}\n"
+            f"🔴 En vivo: {len(live)}\n"
+            f"🏁 Finalizados: {len(finished)}\n"
+            f"🏆 Competencias: {len(competitions)}\n\n"
+            "Selecciona una sección para gestionar el torneo."
+        )
+        if isinstance(target, Message):
+            await target.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        else:
+            await target.message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+            if answer_callback:
+                await target.answer(answer_callback)
+
+    @dp.message(Command("start", "admin", "panel"))
+    @dp.message(F.text == "🏠 Inicio")
     async def admin_panel(message: Message) -> None:
         if not is_admin(message):
-            await message.answer("Esta sección es solo para administradores.")
+            await message.answer("⛔ Esta sección es solo para administradores.")
             return
-        items = await db.list_matches()
-        rows = []
-        for item in items:
-            if item["status"] == "scheduled":
-                rows.append([InlineKeyboardButton(text=f"🔴 Iniciar: {item['title']}", callback_data=f"adminlive:{item['id']}")])
-            elif item["status"] == "live":
-                rows.append([InlineKeyboardButton(text=f"🏁 Resultado: {item['title']}", callback_data=f"adminres:{item['id']}")])
-        rows.insert(0, [InlineKeyboardButton(text="➕ Crear Tope", callback_data="admincreate")])
-        rows.append([InlineKeyboardButton(text="📊 Ver comisiones", callback_data="admincomm")])
+        await show_admin_dashboard(message)
+        await message.answer("Usa los botones inferiores para navegar.", reply_markup=admin_keyboard())
+
+    @dp.message(F.text == "📋 Topes")
+    async def admin_matches_menu(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ No autorizado.")
+            return
         await message.answer(
-            "🛠 PANEL DE ADMINISTRACIÓN\nCrea Topes y gestiona los programados o en vivo con botones.",
+            "📋 GESTIÓN DE TOPES\nSelecciona qué estado deseas consultar:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="🗓 Programados", callback_data="adminmatches:scheduled")],
+                [InlineKeyboardButton(text="🔴 En vivo", callback_data="adminmatches:live")],
+                [InlineKeyboardButton(text="🏁 Finalizados", callback_data="adminmatches:finished")],
+                [InlineKeyboardButton(text="➕ Crear Tope", callback_data="admincreate")],
+            ])
+        )
+
+    @dp.message(F.text == "🏆 Competencias")
+    async def admin_competitions_menu(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ No autorizado.")
+            return
+        await message.answer(
+            "🏆 GESTIÓN DE COMPETENCIAS",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="📋 Ver competencias", callback_data="admincompetitions")],
+                [InlineKeyboardButton(text="➕ Crear competencia (comando)", callback_data="admincompetitionhelp")],
+            ])
+        )
+
+    @dp.message(F.text == "📊 Comisiones")
+    async def admin_commissions_menu(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ No autorizado.")
+            return
+        totals = await db.get_admin_commissions()
+        await message.answer(
+            "📊 COMISIONES VIRTUALES\n"
+            f"Total acumulado: {totals['total']} puntos\n"
+            f"Parejas liquidadas: {totals['pairs']}"
+        )
+
+    @dp.message(F.text == "➕ Crear Tope")
+    async def admin_create_from_menu(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ No autorizado.")
+            return
+        await start_match_wizard(message)
+
+    @dp.message(F.text == "❔ Ayuda")
+    async def admin_help(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ No autorizado.")
+            return
+        await message.answer(
+            "❔ AYUDA ADMINISTRATIVA\n\n"
+            "/panel — abrir el panel principal\n"
+            "/nueva_competencia Nombre | Descripción | Inicio | Fin\n"
+            "/estado_competencia ID | abierta/activa/finalizada/cancelada\n"
+            "/nuevo_tope Gallo A vs Gallo B | País | Fecha y hora\n"
+            "/iniciar_tope ID — iniciar un Tope\n"
+            "/transmision ID | Plataforma | URL\n"
+            "/resultado ID | Gallo ganador | Detalles\n"
+            "/comisiones — consultar comisiones\n"
+            "/cancelar — cancelar un proceso en curso"
+        )
+
+    @dp.callback_query(F.data == "adminhome")
+    async def admin_home_callback(callback: CallbackQuery) -> None:
+        if callback.from_user.id not in settings.admin_ids:
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        await show_admin_dashboard(callback, "Panel actualizado.")
+
+    @dp.callback_query(F.data.startswith("adminmatches:"))
+    async def admin_matches_callback(callback: CallbackQuery) -> None:
+        if callback.from_user.id not in settings.admin_ids:
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        status = callback.data.split(":", 1)[1]
+        allowed = {"scheduled": "🗓 TOPES PROGRAMADOS", "live": "🔴 TOPES EN VIVO", "finished": "🏁 TOPES FINALIZADOS"}
+        if status not in allowed:
+            await callback.answer("Filtro no válido.", show_alert=True)
+            return
+        matches = await db.list_matches()
+        selected = [item for item in matches if item["status"] == status]
+        rows = []
+        for item in selected[:35]:
+            if status == "scheduled":
+                action = InlineKeyboardButton(text=f"🔴 Iniciar #{item['id']} · {item['title'][:35]}", callback_data=f"adminlive:{item['id']}")
+            elif status == "live":
+                action = InlineKeyboardButton(text=f"🏁 Resultado #{item['id']} · {item['title'][:35]}", callback_data=f"adminres:{item['id']}")
+            else:
+                action = InlineKeyboardButton(text=f"#{item['id']} · {item['title'][:45]}", callback_data=f"adminmatchinfo:{item['id']}")
+            rows.append([action])
+        rows.append([InlineKeyboardButton(text="⬅️ Volver al panel", callback_data="adminhome")])
+        body = [allowed[status], ""]
+        if not selected:
+            body.append("No hay Topes en esta sección.")
+        else:
+            for item in selected[:35]:
+                body.append(f"#{item['id']} · {item['title']}\n🌎 {item['game']} · 📅 {item['scheduled_at']}")
+        await callback.message.answer("\n".join(body), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        await callback.answer()
+
+    @dp.callback_query(F.data == "admincompetitions")
+    async def admin_competitions_callback(callback: CallbackQuery) -> None:
+        if callback.from_user.id not in settings.admin_ids:
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        competitions = await db.list_competitions(include_all=True)
+        rows = []
+        lines = ["🏆 COMPETENCIAS", ""]
+        for item in competitions[:35]:
+            state = {"registration": "Inscripciones", "active": "En curso", "finished": "Finalizada", "cancelled": "Cancelada"}.get(item["status"], item["status"])
+            lines.append(f"#{item['id']} · {item['name']}\nEstado: {state} · Inicio: {item['starts_at'] or 'Por anunciar'}")
+            rows.append([InlineKeyboardButton(text=f"#{item['id']} · {item['name'][:40]}", callback_data=f"admincompstatus:{item['id']}")])
+        if not competitions:
+            lines.append("Todavía no hay competencias.")
+        rows.append([InlineKeyboardButton(text="⬅️ Volver al panel", callback_data="adminhome")])
+        await callback.message.answer("\n\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        await callback.answer()
+
+    @dp.callback_query(F.data == "admincompetitionhelp")
+    async def admin_competition_help_callback(callback: CallbackQuery) -> None:
+        if callback.from_user.id not in settings.admin_ids:
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        await callback.message.answer(
+            "Para crear una competencia, envía:\n"
+            "/nueva_competencia Nombre | Descripción | Fecha de inicio | Fecha de fin"
+        )
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("admincompstatus:"))
+    async def admin_competition_status_callback(callback: CallbackQuery) -> None:
+        if callback.from_user.id not in settings.admin_ids:
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        competition_id = int(callback.data.split(":", 1)[1])
+        competition = await db.get_competition(competition_id)
+        if not competition:
+            await callback.answer("Competencia no encontrada.", show_alert=True)
+            return
+        options = [
+            ("📝 Abrir inscripciones", "registration"),
+            ("🔴 Marcar en curso", "active"),
+            ("🏁 Finalizar", "finished"),
+            ("🚫 Cancelar", "cancelled"),
+        ]
+        rows = [[InlineKeyboardButton(text=label, callback_data=f"adminsetcomp:{competition_id}:{status}")] for label, status in options]
+        rows.append([InlineKeyboardButton(text="⬅️ Volver", callback_data="admincompetitions")])
+        await callback.message.answer(
+            f"🏆 {competition['name']}\nEstado actual: {competition['status']}\n\nSelecciona el nuevo estado:",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
         )
-    
-    
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("adminsetcomp:"))
+    async def admin_set_competition_status_callback(callback: CallbackQuery) -> None:
+        if callback.from_user.id not in settings.admin_ids:
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        _, raw_id, status = callback.data.split(":")
+        allowed = {"registration", "active", "finished", "cancelled"}
+        if status not in allowed:
+            await callback.answer("Estado no válido.", show_alert=True)
+            return
+        saved = await db.set_competition_status(int(raw_id), status, callback.from_user.id)
+        if not saved:
+            await callback.answer("No se pudo actualizar la competencia.", show_alert=True)
+            return
+        await callback.message.answer("✅ Estado de la competencia actualizado.")
+        await callback.answer("Actualizado.")
+
+    @dp.callback_query(F.data.startswith("adminmatchinfo:"))
+    async def admin_match_info_callback(callback: CallbackQuery) -> None:
+        if callback.from_user.id not in settings.admin_ids:
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        match_id = int(callback.data.split(":", 1)[1])
+        match = await db.get_match_for_betting(match_id)
+        if not match:
+            await callback.answer("Tope no encontrado.", show_alert=True)
+            return
+        await callback.message.answer(f"🏁 {match['title']}\nPaís: {match['game']}\nEstado: {match['status']}")
+        await callback.answer()
+
+    async def start_match_wizard(message: Message) -> None:
+        admin_match_drafts[message.from_user.id] = {"step": "title"}
+        await message.answer(
+            "➕ CREAR TOPE\n\n1/4 · Escribe los nombres de los Gallos:\nGallo Rojo vs Gallo Azul\n\n/cancelar para salir"
+        )
+
     @dp.callback_query(F.data == "admincreate")
     async def admin_create_match_start(callback: CallbackQuery) -> None:
         if callback.from_user.id not in settings.admin_ids:
@@ -66,8 +286,10 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
     
     @dp.callback_query(F.data == "admincreatecancel")
     async def admin_create_match_cancel(callback: CallbackQuery) -> None:
-        if callback.from_user:
-            admin_match_drafts.pop(callback.from_user.id, None)
+        if not callback.from_user or callback.from_user.id not in settings.admin_ids:
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        admin_match_drafts.pop(callback.from_user.id, None)
         await callback.message.answer("Creación de Tope cancelada.")
         await callback.answer()
     

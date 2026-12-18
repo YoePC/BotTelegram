@@ -217,7 +217,7 @@ async def main() -> None:
             return
         if draft["step"] == "title":
             import re
-            if len(re.split(r"\\s+vs\\.?\\s+", value, maxsplit=1, flags=re.IGNORECASE)) != 2:
+            if len(re.split(r"\s+vs\.?\s+", value, maxsplit=1, flags=re.IGNORECASE)) != 2:
                 await message.answer("Formato no válido. Escribe los dos robots separados por 'vs'.\nEjemplo: Robot Rojo vs Robot Azul")
                 return
             draft["title"] = value

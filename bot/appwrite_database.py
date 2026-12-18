@@ -26,14 +26,33 @@ TABLES = (
 
 
 def _dict(row: Any) -> dict[str, Any]:
+    """Normaliza una fila TablesDB, conservando su ID técnico.
+
+    Según la versión del SDK, las columnas pueden venir en la raíz o dentro
+    de "data". El ID real de Appwrite se conserva para poder actualizar filas
+    aunque la columna telegram_id no venga en la respuesta.
+    """
     if row is None:
         return {}
     if isinstance(row, dict):
-        return {k: v for k, v in row.items() if not k.startswith("$")}
-    try:
-        return {k: v for k, v in dict(row).items() if not k.startswith("$")}
-    except (TypeError, ValueError):
-        return {k: getattr(row, k) for k in dir(row) if not k.startswith("_") and not k.startswith("$")}
+        raw = dict(row)
+    else:
+        try:
+            raw = dict(row)
+        except (TypeError, ValueError):
+            raw = {
+                k: getattr(row, k)
+                for k in dir(row)
+                if not k.startswith("_") and not k.startswith("$")
+            }
+
+    nested = raw.get("data")
+    values = dict(nested) if isinstance(nested, dict) else {}
+    values.update({k: v for k, v in raw.items() if not k.startswith("$") and k != "data"})
+    row_id = raw.get("$id") or raw.get("id")
+    if row_id is not None:
+        values["_row_id"] = str(row_id)
+    return values
 
 
 def _now() -> str:
@@ -80,14 +99,14 @@ class AppwriteDatabase:
         return await self.store.create_row(table, row_id, data, transaction_id=tx)
 
     async def _update(self, table: str, row: dict[str, Any], changes: dict[str, Any], tx: str | None = None):
-        data = {k: v for k, v in row.items() if k != "$id"}
+        data = {k: v for k, v in row.items() if k != "_row_id"}
         data.update(changes)
         if table in ("users", "wallets"):
-            row_id = str(row["telegram_id"])
+            row_id = str(row.get("_row_id") or row.get("telegram_id"))
         elif table == "competition_robots":
-            row_id = f'{row["competition_id"]}_{row["robot_id"]}'
+            row_id = str(row.get("_row_id") or f'{row["competition_id"]}_{row["robot_id"]}')
         else:
-            row_id = str(row["id"])
+            row_id = str(row.get("_row_id") or row["id"])
         await self.store.update_row(table, row_id, data, transaction_id=tx)
         row.update(changes)
         return row

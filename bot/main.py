@@ -83,6 +83,8 @@ async def main() -> None:
                 message.from_user.first_name,
             )
 
+    admin_match_drafts: dict[int, dict[str, str]] = {}
+
     def match_bet_keyboard(match_id: int) -> InlineKeyboardMarkup:
         return InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🎯 Apostar en este combate", callback_data=f"betmatch:{match_id}")]
@@ -165,11 +167,81 @@ async def main() -> None:
                 rows.append([InlineKeyboardButton(text=f"🔴 Iniciar: {item['title']}", callback_data=f"adminlive:{item['id']}")])
             elif item["status"] == "live":
                 rows.append([InlineKeyboardButton(text=f"🏁 Resultado: {item['title']}", callback_data=f"adminres:{item['id']}")])
+        rows.insert(0, [InlineKeyboardButton(text="➕ Crear combate", callback_data="admincreate")])
         rows.append([InlineKeyboardButton(text="📊 Ver comisiones", callback_data="admincomm")])
         await message.answer(
-            "🛠 PANEL DE ADMINISTRACIÓN\nSelecciona un combate para gestionarlo. Para crear uno nuevo, por ahora usa /nuevo_combate.",
+            "🛠 PANEL DE ADMINISTRACIÓN\nCrea combates y gestiona los programados o en vivo con botones.",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
         )
+
+    @dp.callback_query(F.data == "admincreate")
+    async def admin_create_match_start(callback: CallbackQuery) -> None:
+        if callback.from_user.id not in settings.admin_ids:
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        admin_match_drafts[callback.from_user.id] = {"step": "title"}
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="❌ Cancelar", callback_data="admincreatecancel")]
+        ])
+        await callback.message.answer(
+            "➕ CREAR COMBATE\n\nEscribe los nombres de los robots así:\nRobot Rojo vs Robot Azul",
+            reply_markup=kb
+        )
+        await callback.answer()
+
+    @dp.callback_query(F.data == "admincreatecancel")
+    async def admin_create_match_cancel(callback: CallbackQuery) -> None:
+        if callback.from_user:
+            admin_match_drafts.pop(callback.from_user.id, None)
+        await callback.message.answer("Creación de combate cancelada.")
+        await callback.answer()
+
+    @dp.message(Command("cancelar"))
+    async def cancel_admin_creation(message: Message) -> None:
+        if message.from_user:
+            removed = admin_match_drafts.pop(message.from_user.id, None)
+            await message.answer("Proceso cancelado." if removed else "No tienes ningún proceso en curso.")
+
+    @dp.message(F.text)
+    async def admin_create_match_steps(message: Message) -> None:
+        if not message.from_user or message.from_user.id not in admin_match_drafts:
+            return
+        if message.from_user.id not in settings.admin_ids:
+            admin_match_drafts.pop(message.from_user.id, None)
+            return
+        draft = admin_match_drafts[message.from_user.id]
+        value = (message.text or "").strip()
+        if value in ("/cancelar",):
+            admin_match_drafts.pop(message.from_user.id, None)
+            await message.answer("Proceso cancelado.")
+            return
+        if draft["step"] == "title":
+            import re
+            if len(re.split(r"\\s+vs\\.?\\s+", value, maxsplit=1, flags=re.IGNORECASE)) != 2:
+                await message.answer("Formato no válido. Escribe los dos robots separados por 'vs'.\nEjemplo: Robot Rojo vs Robot Azul")
+                return
+            draft["title"] = value
+            draft["step"] = "game"
+            await message.answer("🎮 ¿En qué videojuego será el combate?")
+            return
+        if draft["step"] == "game":
+            if not value:
+                await message.answer("Escribe el nombre del videojuego.")
+                return
+            draft["game"] = value
+            draft["step"] = "date"
+            await message.answer("📅 Escribe la fecha y hora del combate.\nEjemplo: 2026-12-25 19:00")
+            return
+        if draft["step"] == "date":
+            if not value:
+                await message.answer("Escribe la fecha y hora del combate.")
+                return
+            result = await db.create_match(draft["title"], draft["game"], value, message.from_user.id, None)
+            admin_match_drafts.pop(message.from_user.id, None)
+            await message.answer(
+                f"✅ ¡Combate creado!\n\n🥊 {draft['title']}\n🎮 Juego: {draft['game']}\n📅 Fecha: {value}\n\nYa aparece en la lista de combates.",
+                reply_markup=main_keyboard()
+            )
 
     @dp.callback_query(F.data.startswith("adminlive:"))
     async def admin_start_match(callback: CallbackQuery) -> None:

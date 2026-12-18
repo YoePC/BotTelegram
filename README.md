@@ -13,8 +13,11 @@ Primera versión gratuita del bot para organizar competencias de robots virtuale
 - Comandos administrativos protegidos por una lista de IDs.
 - Base de datos SQLite local: no requiere Supabase, Appwrite ni tarjeta de crédito.
 - Registro de resultados con historial básico.
+- Billetera virtual: 1.000 puntos iniciales y recarga de 500 puntos cada 20 minutos cuando el saldo llega a cero.
+- Apuestas virtuales 1 contra 1, emparejadas por importe y orden de llegada.
+- Premio del 95 % del fondo emparejado; comisión virtual del 5 %.
 
-> Esta versión es informativa. No incluye apuestas, depósitos, pagos ni manejo de dinero real.
+> Esta versión utiliza exclusivamente puntos virtuales. No incluye depósitos, pagos ni manejo de dinero real.
 
 ## Requisitos
 
@@ -95,6 +98,19 @@ Mantén esa ventana abierta mientras quieras que el bot esté funcionando. Si ap
 - `/transmisiones` — enlaces de transmisiones publicados.
 - `/resultados` — resultados publicados.
 - `/perfil` — ver tu perfil.
+- `/saldo` — consultar puntos disponibles.
+- `/recargar` — reclamar 500 puntos cuando el saldo esté en cero y hayan pasado 20 minutos.
+- `/mercado ID_COMBATE` — ver cantidades esperando rival.
+- `/apostar ID_COMBATE | A/B | PUNTOS` — apostar por el primer (A) o segundo (B) robot.
+- `/mis_apuestas` — consultar el estado de tus apuestas.
+
+## Apuestas virtuales
+
+Cada usuario recibe 1.000 puntos al registrarse. Cuando el saldo llega a cero y no tiene apuestas pendientes, puede usar `/recargar` para recibir 500 puntos; la recarga se habilita tras 20 minutos.
+
+Para apostar se usa `/apostar ID_COMBATE | A/B | PUNTOS`. A representa el primer robot del título del combate y B el segundo. La apuesta mínima es 10 puntos y debe ser múltiplo de 10. Cada usuario solo puede apostar una vez por combate.
+
+El bot descuenta los puntos al registrar la apuesta y busca la apuesta contraria más antigua del mismo importe. Si no encuentra rival, queda esperando. Cuando se emparejan, ambos importes quedan bloqueados. Al iniciar el combate, las apuestas sin rival se reembolsan y las apuestas emparejadas quedan cerradas. El resultado oficial liquida cada pareja: el ganador recibe el 95 % del fondo (por ejemplo, 190 puntos en una pareja de 100 contra 100) y el 5 % restante se registra como comisión virtual. Si hay empate o cancelación, se reembolsan las apuestas.
 
 ## Clasificación de competencias
 
@@ -111,7 +127,8 @@ Configura tu ID en `ADMIN_IDS` antes de usarlos.
 - `/nuevo_combate Robot Rojo vs Robot Azul | Juego | 2026-12-20 19:00` (sin competencia).
 - `/nuevo_combate ID_COMPETENCIA | Robot Rojo vs Robot Azul | Juego | 2026-12-20 19:00` (asociado a una competencia).
 - `/transmision ID_COMBATE | YouTube | https://...`
-- `/resultado ID_COMBATE | Robot ganador | Detalles opcionales`
+- `/iniciar_combate ID_COMBATE` — marcar el combate en vivo y cerrar apuestas.
+- `/resultado ID_COMBATE | Robot ganador | Detalles opcionales` — publica el resultado y liquida las apuestas.
 
 El ID del combate aparece en las listas del bot. Para registrar un resultado, el combate debe existir.
 

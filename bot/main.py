@@ -726,7 +726,7 @@ async def main() -> None:
         raise RuntimeError("STORAGE_BACKEND debe ser 'sqlite' o 'appwrite'.")
     await db.initialize()
     from bot.admin import run_admin_bot
-    logger.info("GalloFight iniciado. Base de datos compartida: %s", settings.database_path)
+    logger.info("GalloFight iniciado con backend %s", settings.storage_backend)
     await asyncio.gather(run_user_bot(settings, db), run_admin_bot(settings, db))
 
 

@@ -58,7 +58,8 @@ def build_help_text() -> str:
         "/ayuda — mostrar esta ayuda\n\n"
         "Los resultados y enlaces son publicados por los administradores.\n"
         "Las apuestas son virtuales, 1 contra 1, por el mismo importe y orden de llegada.\n"
-        "La apuesta mínima es 10 puntos y debe ser múltiplo de 10."
+        "La apuesta mínima es 10 puntos y debe ser múltiplo de 10.\n"
+        "Administradores: /iniciar_combate ID_COMBATE cierra las apuestas y marca el combate en vivo."
     )
 
 
@@ -658,6 +659,18 @@ async def main() -> None:
         await message.answer(
             f"✅ Combate creado con el ID #{match_id}.\n"
             f"{title}\nJuego: {game}\nFecha: {scheduled_at}{competition_note}"
+        )
+
+    @dp.message(Command("comisiones"))
+    async def show_admin_commissions(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ Este comando es solo para administradores.")
+            return
+        totals = await db.get_admin_commissions()
+        await message.answer(
+            "📊 COMISIONES VIRTUALES DE ROBOT ARENA\\n"
+            f"Total acumulado: {totals['total']} puntos\\n"
+            f"Enfrentamientos liquidados: {totals['pairs']}"
         )
 
     @dp.message(Command("iniciar_combate"))

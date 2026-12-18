@@ -41,13 +41,19 @@ def main() -> None:
         )
         raise SystemExit(1) from error
 
-    payload = response.to_dict() if hasattr(response, "to_dict") else response
-    tables = payload.get("tables", []) if isinstance(payload, dict) else []
-    found = {
-        str(table.get("id") or table.get("$id"))
-        for table in tables
-        if isinstance(table, dict) and (table.get("id") or table.get("$id"))
-    }
+    tables = getattr(response, "tables", None)
+    if tables is None:
+        payload = response.to_dict() if hasattr(response, "to_dict") else response
+        tables = payload.get("tables", []) if isinstance(payload, dict) else []
+
+    found: set[str] = set()
+    for table in tables:
+        if isinstance(table, dict):
+            table_id = table.get("id") or table.get("$id")
+        else:
+            table_id = getattr(table, "id", None)
+        if table_id:
+            found.add(str(table_id))
 
     print(f"[OK] Conexión establecida con la base: {settings.appwrite_database_id}")
     print(f"Tablas encontradas: {len(found)}")

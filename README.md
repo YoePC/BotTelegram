@@ -87,11 +87,16 @@ Mantén esa ventana abierta mientras quieras que el bot esté funcionando. Si ap
 - `/mis_robots` — ver tus robots registrados.
 - `/inscribir_robot ID_COMPETENCIA | ID_ROBOT` — inscribir un robot.
 - `/participantes ID_COMPETENCIA` — ver los robots inscritos.
+- `/clasificacion ID_COMPETENCIA` — ver la tabla de posiciones.
 - `/combates` — próximos combates y combates en curso.
 - `/combates_competencia ID` — consultar los combates de una competencia.
 - `/transmisiones` — enlaces de transmisiones publicados.
 - `/resultados` — resultados publicados.
 - `/perfil` — ver tu perfil.
+
+## Clasificación de competencias
+
+La clasificación se consulta con `/clasificacion ID_COMPETENCIA`. Cada victoria suma 3 puntos y cada derrota 0. Solo se cuentan combates finalizados cuyo título tenga el formato `Nombre del robot A vs Nombre del robot B`, donde ambos robots estén inscritos en esa competencia y el ganador coincida exactamente con el nombre registrado (sin distinguir mayúsculas/minúsculas). Los robots inscritos aparecen aunque todavía no tengan resultados.
 
 ## Comandos de administrador
 
@@ -114,7 +119,7 @@ La base de datos se guarda en `data/robot_arena.db`. Para hacer una copia de seg
 
 - Panel administrativo web.
 - Edición y cancelación de combates.
-- Clasificación automática de robots por resultados.
+- Panel administrativo web.
 - Publicación automática de avisos.
 - Copias de seguridad guiadas.
 

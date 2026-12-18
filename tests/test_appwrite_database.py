@@ -1,0 +1,92 @@
+import asyncio
+import copy
+import unittest
+from contextlib import asynccontextmanager
+
+from bot.appwrite_database import AppwriteDatabase
+
+
+class MemoryStore:
+    def __init__(self):
+        self.tables = {name: {} for name in (
+            "users", "matches", "streams", "results", "audit_logs", "competitions",
+            "robots", "competition_robots", "wallets", "bets",
+            "wallet_transactions", "bet_commissions",
+        )}
+
+    @asynccontextmanager
+    async def transaction(self):
+        before = copy.deepcopy(self.tables)
+        try:
+            yield "tx"
+        except BaseException:
+            self.tables = before
+            raise
+
+    async def list_rows(self, table_id, **kwargs):
+        return list(self.tables[table_id].values())
+
+    async def get_row(self, table_id, row_id, **kwargs):
+        return self.tables[table_id].get(row_id)
+
+    async def create_row(self, table_id, row_id, data, **kwargs):
+        if row_id in self.tables[table_id]:
+            raise RuntimeError("duplicate row")
+        self.tables[table_id][row_id] = dict(data)
+        return dict(data)
+
+    async def update_row(self, table_id, row_id, data, **kwargs):
+        if row_id not in self.tables[table_id]:
+            raise RuntimeError("missing row")
+        self.tables[table_id][row_id] = dict(data)
+        return dict(data)
+
+
+class AppwriteDatabaseTests(unittest.TestCase):
+    def setUp(self):
+        self.store = MemoryStore()
+        self.db = AppwriteDatabase(self.store)
+
+    def test_register_users_and_wallets(self):
+        async def run():
+            await self.db.register_user(101, "alpha", "Alpha")
+            await self.db.register_user(202, "beta", "Beta")
+            self.assertEqual((await self.db.get_wallet(101))["balance"], 1000)
+            await self.db.register_user(101, "alpha2", "Alpha Updated")
+            self.assertEqual((await self.db.get_user(101))["first_name"], "Alpha Updated")
+            self.assertEqual(len(self.store.tables["wallets"]), 2)
+        asyncio.run(run())
+
+    def test_fifo_matching_and_atomic_settlement(self):
+        async def run():
+            await self.db.register_user(101, "alpha", "Alpha")
+            await self.db.register_user(202, "beta", "Beta")
+            match_id = await self.db.create_match("Gallo A vs Gallo B", "Cuba", "2030-01-01", 999)
+            first = await self.db.place_bet(match_id, 101, "A", 100)
+            second = await self.db.place_bet(match_id, 202, "B", 100)
+            self.assertEqual(first["status"], "waiting")
+            self.assertEqual(second["status"], "matched")
+            self.assertEqual(second["opponent_user_id"], 101)
+            self.assertEqual(await self.db.publish_result(match_id, "Gallo A", "Resultado", 999), "ok")
+            self.assertEqual((await self.db.get_wallet(101))["balance"], 1090)
+            self.assertEqual((await self.db.get_wallet(202))["balance"], 900)
+            self.assertEqual(await self.db.get_admin_commissions(), {"total": 10, "pairs": 1})
+            self.assertEqual(await self.db.publish_result(match_id, "Gallo A", "Duplicado", 999), "already_finished")
+            self.assertEqual((await self.db.get_wallet(101))["balance"], 1090)
+        asyncio.run(run())
+
+    def test_unmatched_bet_is_refunded_on_start(self):
+        async def run():
+            await self.db.register_user(101, "alpha", "Alpha")
+            match_id = await self.db.create_match("Gallo A vs Gallo B", "Cuba", "2030-01-01", 999)
+            await self.db.place_bet(match_id, 101, "A", 100)
+            status, refunded = await self.db.set_match_live(match_id, 999)
+            self.assertEqual((status, refunded), ("ok", 1))
+            self.assertEqual((await self.db.get_wallet(101))["balance"], 1000)
+            bets = await self.db.list_user_bets(101)
+            self.assertEqual(bets[0]["status"], "refunded")
+        asyncio.run(run())
+
+
+if __name__ == "__main__":
+    unittest.main()

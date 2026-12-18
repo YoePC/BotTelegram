@@ -67,6 +67,36 @@ async def run_user_bot(settings, db) -> None:
     bot = Bot(token=settings.bot_token)
     dp = Dispatcher()
 
+
+    public_view_messages: dict[int, tuple[int, int]] = {}
+
+    async def show_public_view(message: Message, text: str, **kwargs) -> None:
+        """Actualiza la vista del usuario en un único mensaje cuando sea posible."""
+        if not message.from_user:
+            await message.answer(text, **kwargs)
+            return
+        user_id = message.from_user.id
+        previous = public_view_messages.get(user_id)
+        if previous:
+            chat_id, message_id = previous
+            edit_kwargs = dict(kwargs)
+            # El teclado de respuesta se mantiene en Telegram; al editar solo
+            # se admiten teclados inline.
+            if isinstance(edit_kwargs.get("reply_markup"), ReplyKeyboardMarkup):
+                edit_kwargs.pop("reply_markup")
+            try:
+                await bot.edit_message_text(
+                    chat_id=chat_id,
+                    message_id=message_id,
+                    text=text,
+                    **edit_kwargs,
+                )
+                return
+            except Exception as exc:
+                logger.debug("No se pudo editar la vista pública; se enviará otra: %s", exc)
+        sent = await message.answer(text, **kwargs)
+        public_view_messages[user_id] = (sent.chat.id, sent.message_id)
+
     async def register(message: Message) -> None:
         if message.from_user:
             await db.register_user(
@@ -95,7 +125,7 @@ async def run_user_bot(settings, db) -> None:
             [InlineKeyboardButton(text=f"🐓 {match['title'].split(' vs ')[0]}", callback_data=f"betside:{match_id}:A")],
             [InlineKeyboardButton(text=f"🐓 {match['title'].split(' vs ')[-1]}", callback_data=f"betside:{match_id}:B")],
         ])
-        await callback.message.answer(f"Selecciona el Gallo por el que quieres apostar:\n{match['title']}", reply_markup=kb)
+        await callback.message.edit_text(f"Selecciona el Gallo por el que quieres apostar:\n{match['title']}", reply_markup=kb)
         await callback.answer()
 
     @dp.callback_query(F.data.startswith("betside:"))
@@ -109,7 +139,7 @@ async def run_user_bot(settings, db) -> None:
         robot = match["title"].split(" vs ")[0 if side == "A" else -1]
         amounts = [10, 50, 100, 200, 500]
         rows = [[InlineKeyboardButton(text=f"{amount} puntos", callback_data=f"betamt:{match_id}:{side}:{amount}")] for amount in amounts]
-        await callback.message.answer(f"Elegiste: {robot}\nSelecciona cuánto deseas apostar:", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        await callback.message.edit_text(f"Elegiste: {robot}\nSelecciona cuánto deseas apostar:", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
         await callback.answer()
 
     @dp.callback_query(F.data.startswith("betamt:"))
@@ -148,7 +178,7 @@ async def run_user_bot(settings, db) -> None:
     @dp.message(Command("start"))
     async def start(message: Message) -> None:
         await register(message)
-        await message.answer(
+        await show_public_view(message, 
             "¡Bienvenido a GalloFight! 🐓\n"
             "Aquí podrás consultar Topes, transmisiones y resultados.\n\n"
             "Usa los botones del menú o escribe /ayuda para ver los comandos.",
@@ -158,13 +188,13 @@ async def run_user_bot(settings, db) -> None:
     @dp.message(Command("menu"))
     async def menu_command(message: Message) -> None:
         await register(message)
-        await message.answer("🐓 Menú principal de GalloFight:", reply_markup=main_keyboard())
+        await show_public_view(message, "🐓 Menú principal de GalloFight:", reply_markup=main_keyboard())
 
     @dp.message(F.text == "ℹ️ Ayuda")
     @dp.message(Command("ayuda", "help"))
     async def help_command(message: Message) -> None:
         await register(message)
-        await message.answer(build_help_text())
+        await show_public_view(message, build_help_text())
 
     @dp.message(Command("id"))
     async def show_id(message: Message) -> None:
@@ -180,7 +210,7 @@ async def run_user_bot(settings, db) -> None:
         await register(message)
         wallet = await db.get_wallet(message.from_user.id)
         balance = wallet["balance"] if wallet else 0
-        await message.answer(
+        await show_public_view(message, 
             f"💰 TU BILLETERA\nSaldo disponible: {balance} puntos\n"
             "Recarga: /recargar (500 puntos cada 20 minutos cuando tu saldo llegue a cero)."
         )
@@ -211,7 +241,7 @@ async def run_user_bot(settings, db) -> None:
         await register(message)
         items = await db.list_user_bets(message.from_user.id)
         if not items:
-            await message.answer("Todavía no tienes apuestas. Usa /topes para elegir un Tope.")
+            await show_public_view(message, "Todavía no tienes apuestas. Usa /topes para elegir un Tope.")
             return
         labels = {
             "waiting": "⏳ Esperando rival", "matched": "🤝 Emparejada",
@@ -225,7 +255,7 @@ async def run_user_bot(settings, db) -> None:
                 f"Cantidad: {item['amount']} puntos\n"
                 f"Estado: {labels[item['status']]}"
             )
-        await message.answer("\n".join(lines))
+        await show_public_view(message, "\n".join(lines))
 
     @dp.message(Command("mercado"))
     async def bet_market(message: Message) -> None:
@@ -314,7 +344,7 @@ async def run_user_bot(settings, db) -> None:
         await register(message)
         items = await db.list_competitions()
         if not items:
-            await message.answer("🏆 Todavía no hay competencias abiertas o activas.")
+            await show_public_view(message, "🏆 Todavía no hay competencias abiertas o activas.")
             return
         labels = {"registration": "📝 Inscripciones abiertas", "active": "🔴 En curso"}
         lines = ["🏆 COMPETENCIAS"]
@@ -325,7 +355,7 @@ async def run_user_bot(settings, db) -> None:
                 f"Inicio: {item['starts_at'] or 'Por anunciar'}"
             )
         lines.append("\nUsa /competencia ID para ver los detalles.")
-        await message.answer("\n".join(lines))
+        await show_public_view(message, "\n".join(lines))
 
     @dp.message(Command("competencia"))
     async def competition_detail(message: Message) -> None:
@@ -334,18 +364,18 @@ async def run_user_bot(settings, db) -> None:
         try:
             competition_id = int(raw.lstrip("#"))
         except ValueError:
-            await message.answer("Uso: /competencia ID")
+            await show_public_view(message, "Uso: /competencia ID")
             return
         item = await db.get_competition(competition_id)
         if not item:
-            await message.answer(f"No existe la competencia #{competition_id}.")
+            await show_public_view(message, f"No existe la competencia #{competition_id}.")
             return
         labels = {
             "registration": "Inscripciones abiertas", "active": "En curso",
             "finished": "Finalizada", "cancelled": "Cancelada",
         }
         participants = await db.list_competition_robots(competition_id)
-        await message.answer(
+        await show_public_view(message, 
             f"🏆 {item['name']} (#{item['id']})\n"
             f"{item['description'] or 'Sin descripción.'}\n"
             f"Inicio: {item['starts_at'] or 'Por anunciar'}\n"
@@ -363,7 +393,7 @@ async def run_user_bot(settings, db) -> None:
         await register(message)
         items = await db.list_user_robots(message.from_user.id)
         if not items:
-            await message.answer(
+            await show_public_view(message, 
                 "Todavía no has registrado Gallos.\n"
                 "Usa: /registrar_gallo Nombre del Gallo | Descripción"
             )
@@ -372,7 +402,7 @@ async def run_user_bot(settings, db) -> None:
         for item in items:
             lines.append(f"\nID #{item['id']} — {item['name']}\n{item['description'] or 'Sin descripción.'}")
         lines.append("\nPara inscribir uno: /inscribir_gallo ID_COMPETENCIA | ID_GALLO")
-        await message.answer("\n".join(lines))
+        await show_public_view(message, "\n".join(lines))
 
     @dp.message(Command("registrar_gallo", "registrar_robot"))
     async def register_robot(message: Message) -> None:
@@ -400,7 +430,7 @@ async def run_user_bot(settings, db) -> None:
         await register(message)
         items = await db.get_global_ranking()
         if not items:
-            await message.answer("Todavía no hay Gallos registrados.")
+            await show_public_view(message, "Todavía no hay Gallos registrados.")
             return
         lines = ["🏅 RANKING GENERAL — GALLOFIGHT", ""]
         for position, item in enumerate(items, start=1):
@@ -411,7 +441,7 @@ async def run_user_bot(settings, db) -> None:
             )
         lines.append("\nPuntuación: 3 puntos por victoria y 0 por derrota.")
         lines.append("Incluye resultados válidos de todas las competencias y Topes sin competencia.")
-        await message.answer("\n".join(lines))
+        await show_public_view(message, "\n".join(lines))
 
     @dp.message(Command("gallo", "robot"))
     async def robot_profile(message: Message) -> None:
@@ -420,12 +450,12 @@ async def run_user_bot(settings, db) -> None:
         try:
             robot_id = int(raw.lstrip("#"))
         except ValueError:
-            await message.answer("Uso: /gallo ID_GALLO")
+            await show_public_view(message, "Uso: /gallo ID_GALLO")
             return
 
         profile = await db.get_robot_profile(robot_id)
         if not profile:
-            await message.answer(f"No existe el Gallo #{robot_id}.")
+            await show_public_view(message, f"No existe el Gallo #{robot_id}.")
             return
 
         robot = profile["robot"]
@@ -454,7 +484,7 @@ async def run_user_bot(settings, db) -> None:
                     f"#{match['match_id']} — {match['title']}\n"
                     f"{outcome} | {match['scheduled_at']}{competition}"
                 )
-        await message.answer("\n".join(lines))
+        await show_public_view(message, "\n".join(lines))
 
     @dp.message(Command("inscribir_gallo", "inscribir_robot"))
     async def enroll_robot(message: Message) -> None:
@@ -575,14 +605,14 @@ async def run_user_bot(settings, db) -> None:
             try:
                 competition_id = int(raw.lstrip("#"))
             except ValueError:
-                await message.answer("Uso: /clasificacion ID_COMPETENCIA")
+                await show_public_view(message, "Uso: /clasificacion ID_COMPETENCIA")
                 return
             await send_competition_standings(message, competition_id)
             return
 
         competitions = await db.list_competitions(include_all=True)
         if not competitions:
-            await message.answer("Todavía no hay competencias creadas.")
+            await show_public_view(message, "Todavía no hay competencias creadas.")
             return
         rows = [
             [InlineKeyboardButton(
@@ -591,7 +621,7 @@ async def run_user_bot(settings, db) -> None:
             )]
             for item in competitions
         ]
-        await message.answer(
+        await show_public_view(message, 
             "📊 SELECCIONA UNA COMPETENCIA PARA VER SU CLASIFICACIÓN:",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
         )
@@ -608,7 +638,7 @@ async def run_user_bot(settings, db) -> None:
         await register(message)
         items = await db.list_matches()
         if not items:
-            await message.answer("Todavía no hay Topes programados.")
+            await show_public_view(message, "Todavía no hay Topes programados.")
             return
         lines = ["🐓 Topes"]
         for item in items:
@@ -624,7 +654,7 @@ async def run_user_bot(settings, db) -> None:
             [InlineKeyboardButton(text=f"🎯 Apostar: {item['title']}", callback_data=f"betmatch:{item['id']}")]
             for item in items if item["status"] == "scheduled"
         ])
-        await message.answer("\n".join(lines), reply_markup=keyboard if keyboard.inline_keyboard else None)
+        await show_public_view(message, "\n".join(lines), reply_markup=keyboard if keyboard.inline_keyboard else None)
 
     @dp.message(Command("topes_competencia", "combates_competencia"))
     async def competition_matches(message: Message) -> None:
@@ -663,7 +693,7 @@ async def run_user_bot(settings, db) -> None:
         await register(message)
         items = await db.list_streams()
         if not items:
-            await message.answer("Todavía no hay enlaces de transmisión publicados.")
+            await show_public_view(message, "Todavía no hay enlaces de transmisión publicados.")
             return
         lines = ["📺 TRANSMISIONES"]
         for item in items:
@@ -671,7 +701,7 @@ async def run_user_bot(settings, db) -> None:
                 f"\nTope #{item['match_id']}: {item['title']}\n"
                 f"Plataforma: {item['platform']}\n{item['url']}"
             )
-        await message.answer("\n".join(lines), disable_web_page_preview=True)
+        await show_public_view(message, "\n".join(lines), disable_web_page_preview=True)
 
     @dp.message(F.text == "🏁 Resultados")
     @dp.message(Command("resultados"))
@@ -679,7 +709,7 @@ async def run_user_bot(settings, db) -> None:
         await register(message)
         items = await db.list_results()
         if not items:
-            await message.answer("Todavía no hay resultados publicados.")
+            await show_public_view(message, "Todavía no hay resultados publicados.")
             return
         lines = ["🏁 RESULTADOS"]
         for item in items:
@@ -688,7 +718,7 @@ async def run_user_bot(settings, db) -> None:
                 f"\nTope #{item['match_id']}: {item['title']}\n"
                 f"Ganador: {item['winner']}{detail}"
             )
-        await message.answer("\n".join(lines))
+        await show_public_view(message, "\n".join(lines))
 
     @dp.message(F.text == "👤 Mi perfil")
     @dp.message(Command("perfil"))
@@ -698,7 +728,7 @@ async def run_user_bot(settings, db) -> None:
         await register(message)
         user = await db.get_user(message.from_user.id)
         username = f"@{user['username']}" if user["username"] else "No configurado"
-        await message.answer(
+        await show_public_view(message, 
             "👤 TU PERFIL\n"
             f"Nombre: {user['first_name']}\n"
             f"Usuario: {username}\n"

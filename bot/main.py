@@ -93,6 +93,8 @@ async def run_user_bot(settings, db) -> None:
                 )
                 return
             except Exception as exc:
+                if "message is not modified" in str(exc).lower():
+                    return
                 logger.debug("No se pudo editar la vista pública; se enviará otra: %s", exc)
         sent = await message.answer(text, **kwargs)
         public_view_messages[user_id] = (sent.chat.id, sent.message_id)

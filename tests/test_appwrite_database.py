@@ -8,6 +8,7 @@ from bot.appwrite_database import AppwriteDatabase
 
 class MemoryStore:
     def __init__(self):
+        self.transaction_count = 0
         self.tables = {name: {} for name in (
             "users", "matches", "streams", "results", "audit_logs", "competitions",
             "robots", "competition_robots", "wallets", "bets",
@@ -16,6 +17,7 @@ class MemoryStore:
 
     @asynccontextmanager
     async def transaction(self):
+        self.transaction_count += 1
         before = copy.deepcopy(self.tables)
         try:
             yield "tx"
@@ -51,6 +53,7 @@ class AppwriteDatabaseTests(unittest.TestCase):
         async def run():
             await self.db.register_user(101, "alpha", "Alpha")
             await self.db.register_user(202, "beta", "Beta")
+            self.assertEqual(self.store.transaction_count, 0)
             self.assertEqual((await self.db.get_wallet(101))["balance"], 1000)
             await self.db.register_user(101, "alpha2", "Alpha Updated")
             self.assertEqual((await self.db.get_user(101))["first_name"], "Alpha Updated")

@@ -40,6 +40,12 @@ class MemoryStore:
     async def update_row(self, table_id, row_id, data, **kwargs):
         if row_id not in self.tables[table_id]:
             raise RuntimeError("missing row")
+        existing = self.tables[table_id][row_id]
+        if isinstance(existing, dict) and isinstance(existing.get("data"), dict):
+            updated = dict(existing)
+            updated["data"] = dict(data)
+            self.tables[table_id][row_id] = updated
+            return updated
         self.tables[table_id][row_id] = dict(data)
         return dict(data)
 

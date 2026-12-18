@@ -3,7 +3,8 @@ import logging
 
 from aiogram import Bot, Dispatcher
 from aiogram.filters import Command
-from aiogram.types import Message
+from aiogram.types import KeyboardButton, Message, ReplyKeyboardMarkup
+from aiogram import F
 
 from bot.config import load_settings
 from bot.database import Database
@@ -13,6 +14,18 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 logger = logging.getLogger("robot_arena")
+
+
+def main_keyboard() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text="🏆 Competencias"), KeyboardButton(text="🥊 Combates")],
+            [KeyboardButton(text="📺 Transmisiones"), KeyboardButton(text="🏁 Resultados")],
+            [KeyboardButton(text="👤 Mi perfil"), KeyboardButton(text="ℹ️ Ayuda")],
+        ],
+        resize_keyboard=True,
+        input_field_placeholder="Selecciona una sección de Robot Arena",
+    )
 
 
 def build_help_text() -> str:
@@ -58,6 +71,12 @@ async def main() -> None:
             "Escribe /ayuda para ver los comandos."
         )
 
+    @dp.message(Command("menu"))
+    async def menu_command(message: Message) -> None:
+        await register(message)
+        await message.answer("🤖 Menú principal de Robot Arena:", reply_markup=main_keyboard())
+
+    @dp.message(F.text == "ℹ️ Ayuda")
     @dp.message(Command("ayuda", "help"))
     async def help_command(message: Message) -> None:
         await register(message)
@@ -69,6 +88,7 @@ async def main() -> None:
             await register(message)
             await message.answer(f"Tu ID numérico de Telegram es: {message.from_user.id}")
 
+    @dp.message(F.text == "🏆 Competencias")
     @dp.message(Command("competencias"))
     async def competitions(message: Message) -> None:
         await register(message)
@@ -77,6 +97,7 @@ async def main() -> None:
             "Por ahora puedes consultar los combates con /combates."
         )
 
+    @dp.message(F.text == "🥊 Combates")
     @dp.message(Command("combates"))
     async def matches(message: Message) -> None:
         await register(message)
@@ -95,6 +116,7 @@ async def main() -> None:
             )
         await message.answer("\n".join(lines))
 
+    @dp.message(F.text == "📺 Transmisiones")
     @dp.message(Command("transmisiones"))
     async def streams(message: Message) -> None:
         await register(message)
@@ -110,6 +132,7 @@ async def main() -> None:
             )
         await message.answer("\n".join(lines), disable_web_page_preview=True)
 
+    @dp.message(F.text == "🏁 Resultados")
     @dp.message(Command("resultados"))
     async def results(message: Message) -> None:
         await register(message)
@@ -126,6 +149,7 @@ async def main() -> None:
             )
         await message.answer("\n".join(lines))
 
+    @dp.message(F.text == "👤 Mi perfil")
     @dp.message(Command("perfil"))
     async def profile(message: Message) -> None:
         if not message.from_user:

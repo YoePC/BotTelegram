@@ -70,6 +70,7 @@ class AppwriteDatabaseTests(unittest.TestCase):
         async def run():
             self.store.tables["users"]["101"] = {
                 "$id": "101",
+                "id": "101",
                 "$tableId": "users",
                 "data": {
                     "telegram_id": 101,

@@ -93,9 +93,11 @@ class AppwriteDatabaseTests(unittest.TestCase):
 
             user = self.store.tables["users"]["101"]
             wallet = self.store.tables["wallets"]["101"]
-            self.assertEqual(user["username"], "new_name")
-            self.assertEqual(user["first_name"], "Updated Name")
-            self.assertEqual(wallet["balance"], 725)
+            user_data = user.get("data", user)
+            wallet_data = wallet.get("data", wallet)
+            self.assertEqual(user_data["username"], "new_name")
+            self.assertEqual(user_data["first_name"], "Updated Name")
+            self.assertEqual(wallet_data["balance"], 725)
             self.assertEqual(self.store.transaction_count, 0)
 
         asyncio.run(run())

@@ -157,6 +157,55 @@ class AppwriteDatabaseTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_get_by_primary_key_uses_direct_row_lookup(self):
+        async def run():
+            self.store.tables["users"]["101"] = {
+                "telegram_id": 101,
+                "username": "alpha",
+                "first_name": "Alpha",
+                "created_at": "2026-01-01T00:00:00+00:00",
+            }
+            original_list_rows = self.store.list_rows
+
+            async def fail_list_rows(*args, **kwargs):
+                raise AssertionError("No debe descargar toda la tabla")
+
+            self.store.list_rows = fail_list_rows
+            user = await self.db.get_user(101)
+            self.assertEqual(user["username"], "alpha")
+            self.store.list_rows = original_list_rows
+
+        asyncio.run(run())
+
+    def test_register_user_does_not_update_unchanged_profile(self):
+        async def run():
+            self.store.tables["users"]["101"] = {
+                "telegram_id": 101,
+                "username": "alpha",
+                "first_name": "Alpha",
+                "created_at": "2026-01-01T00:00:00+00:00",
+            }
+            self.store.tables["wallets"]["101"] = {
+                "telegram_id": 101,
+                "balance": 725,
+                "depleted_at": None,
+                "created_at": "2026-01-01T00:00:00+00:00",
+            }
+            updates = 0
+            original_update = self.store.update_row
+
+            async def count_update(*args, **kwargs):
+                nonlocal updates
+                updates += 1
+                return await original_update(*args, **kwargs)
+
+            self.store.update_row = count_update
+            await self.db.register_user(101, "alpha", "Alpha")
+            self.assertEqual(updates, 0)
+            self.assertEqual(self.store.tables["wallets"]["101"]["balance"], 725)
+
+        asyncio.run(run())
+
     def test_fifo_matching_and_atomic_settlement(self):
         async def run():
             await self.db.register_user(101, "alpha", "Alpha")

@@ -145,7 +145,10 @@ class AppwriteDatabase:
             )
         data.update(changes)
         if table in ("users", "wallets"):
-            row_id = str(row.get("_row_id") or row.get("telegram_id"))
+            # Estas tablas usan telegram_id como ID determinista de fila.
+            # No usar _row_id: en algunas respuestas del SDK, "id" es
+            # metadato técnico y no coincide con la clave usada al crearla.
+            row_id = str(row.get("telegram_id"))
         elif table == "competition_robots":
             row_id = str(row.get("_row_id") or f'{row["competition_id"]}_{row["robot_id"]}')
         else:

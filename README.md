@@ -85,6 +85,7 @@ Mantén esa ventana abierta mientras quieras que el bot esté funcionando. Si ap
 - `/competencia ID` — detalles de una competencia.
 - `/registrar_robot Nombre | Descripción` — registrar tu robot.
 - `/mis_robots` — ver tus robots registrados.
+- `/robot ID` — consultar perfil, estadísticas e historial de un robot.
 - `/inscribir_robot ID_COMPETENCIA | ID_ROBOT` — inscribir un robot.
 - `/participantes ID_COMPETENCIA` — ver los robots inscritos.
 - `/clasificacion ID_COMPETENCIA` — ver la tabla de posiciones.

@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Any
+from contextlib import asynccontextmanager
 
 import aiosqlite
 
@@ -8,15 +9,19 @@ class Database:
     def __init__(self, path: Path):
         self.path = path
 
-    async def connect(self) -> aiosqlite.Connection:
+    @asynccontextmanager
+    async def connect(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        db = aiosqlite.connect(self.path)
-        db.row_factory = aiosqlite.Row
-        await db.execute("PRAGMA foreign_keys = ON")
-        return db
+        db = await aiosqlite.connect(self.path)
+        try:
+            db.row_factory = aiosqlite.Row
+            await db.execute("PRAGMA foreign_keys = ON")
+            yield db
+        finally:
+            await db.close()
 
     async def initialize(self) -> None:
-        async with await self.connect() as db:
+        async with self.connect() as db:
             await db.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS users (
@@ -70,7 +75,7 @@ class Database:
     async def register_user(
         self, telegram_id: int, username: str | None, first_name: str
     ) -> None:
-        async with await self.connect() as db:
+        async with self.connect() as db:
             await db.execute(
                 """
                 INSERT INTO users (telegram_id, username, first_name)
@@ -84,7 +89,7 @@ class Database:
             await db.commit()
 
     async def get_user(self, telegram_id: int) -> Any:
-        async with await self.connect() as db:
+        async with self.connect() as db:
             cursor = await db.execute(
                 "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
             )
@@ -93,7 +98,7 @@ class Database:
     async def create_match(
         self, title: str, game: str, scheduled_at: str, admin_id: int
     ) -> int:
-        async with await self.connect() as db:
+        async with self.connect() as db:
             cursor = await db.execute(
                 """
                 INSERT INTO matches (title, game, scheduled_at, created_by)
@@ -109,7 +114,7 @@ class Database:
             return int(cursor.lastrowid)
 
     async def list_matches(self, limit: int = 10) -> list[Any]:
-        async with await self.connect() as db:
+        async with self.connect() as db:
             cursor = await db.execute(
                 """
                 SELECT * FROM matches
@@ -123,7 +128,7 @@ class Database:
     async def add_stream(
         self, match_id: int, platform: str, url: str, admin_id: int
     ) -> bool:
-        async with await self.connect() as db:
+        async with self.connect() as db:
             cursor = await db.execute(
                 "SELECT id FROM matches WHERE id = ?", (match_id,)
             )
@@ -144,7 +149,7 @@ class Database:
             return True
 
     async def list_streams(self, limit: int = 10) -> list[Any]:
-        async with await self.connect() as db:
+        async with self.connect() as db:
             cursor = await db.execute(
                 """
                 SELECT streams.*, matches.title
@@ -158,7 +163,7 @@ class Database:
     async def publish_result(
         self, match_id: int, winner: str, details: str, admin_id: int
     ) -> str:
-        async with await self.connect() as db:
+        async with self.connect() as db:
             cursor = await db.execute(
                 "SELECT status FROM matches WHERE id = ?", (match_id,)
             )
@@ -185,7 +190,7 @@ class Database:
             return "ok"
 
     async def list_results(self, limit: int = 10) -> list[Any]:
-        async with await self.connect() as db:
+        async with self.connect() as db:
             cursor = await db.execute(
                 """
                 SELECT results.*, matches.title, matches.game

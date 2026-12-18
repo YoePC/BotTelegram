@@ -202,7 +202,7 @@ async def main() -> None:
             removed = admin_match_drafts.pop(message.from_user.id, None)
             await message.answer("Proceso cancelado." if removed else "No tienes ningún proceso en curso.")
 
-    @dp.message(F.text)
+    @dp.message(F.text, lambda message: bool(message.from_user and message.from_user.id in admin_match_drafts))
     async def admin_create_match_steps(message: Message) -> None:
         if not message.from_user or message.from_user.id not in admin_match_drafts:
             return

@@ -98,6 +98,15 @@ class Database:
                 );
                 """
             )
+            columns = await db.execute("PRAGMA table_info(matches)")
+            column_names = {row["name"] for row in await columns.fetchall()}
+            if "competition_id" not in column_names:
+                await db.execute(
+                    "ALTER TABLE matches ADD COLUMN competition_id INTEGER REFERENCES competitions(id)"
+                )
+            await db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_matches_competition ON matches(competition_id)"
+            )
             await db.commit()
 
     async def create_competition(self, name: str, description: str, starts_at: str, ends_at: str, admin_id: int) -> int:
@@ -222,32 +231,59 @@ class Database:
             return await cursor.fetchone()
 
     async def create_match(
-        self, title: str, game: str, scheduled_at: str, admin_id: int
-    ) -> int:
+        self, title: str, game: str, scheduled_at: str, admin_id: int,
+        competition_id: int | None = None,
+    ) -> int | str:
         async with self.connect() as db:
+            if competition_id is not None:
+                cursor = await db.execute(
+                    "SELECT status FROM competitions WHERE id = ?", (competition_id,)
+                )
+                competition = await cursor.fetchone()
+                if not competition:
+                    return "competition_not_found"
+                if competition["status"] not in ("registration", "active"):
+                    return "competition_inactive"
             cursor = await db.execute(
                 """
-                INSERT INTO matches (title, game, scheduled_at, created_by)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO matches (title, game, scheduled_at, created_by, competition_id)
+                VALUES (?, ?, ?, ?, ?)
                 """,
-                (title, game, scheduled_at, admin_id),
+                (title, game, scheduled_at, admin_id, competition_id),
             )
+            match_id = int(cursor.lastrowid)
             await db.execute(
                 "INSERT INTO audit_logs (admin_id, action, target_id, details) VALUES (?, ?, ?, ?)",
-                (admin_id, "create_match", cursor.lastrowid, title),
+                (admin_id, "create_match", match_id, title),
             )
             await db.commit()
-            return int(cursor.lastrowid)
+            return match_id
 
     async def list_matches(self, limit: int = 10) -> list[Any]:
         async with self.connect() as db:
             cursor = await db.execute(
                 """
-                SELECT * FROM matches
-                WHERE status IN ('scheduled', 'live')
-                ORDER BY scheduled_at ASC, id ASC LIMIT ?
+                SELECT matches.*, competitions.name AS competition_name
+                FROM matches
+                LEFT JOIN competitions ON competitions.id = matches.competition_id
+                WHERE matches.status IN ('scheduled', 'live')
+                ORDER BY matches.scheduled_at ASC, matches.id ASC LIMIT ?
                 """,
                 (limit,),
+            )
+            return await cursor.fetchall()
+
+    async def list_competition_matches(self, competition_id: int) -> list[Any]:
+        async with self.connect() as db:
+            cursor = await db.execute(
+                """
+                SELECT matches.*, results.winner, results.details AS result_details
+                FROM matches
+                LEFT JOIN results ON results.match_id = matches.id
+                WHERE matches.competition_id = ?
+                ORDER BY matches.scheduled_at ASC, matches.id ASC
+                """,
+                (competition_id,),
             )
             return await cursor.fetchall()
 

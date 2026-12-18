@@ -107,7 +107,12 @@ class AppwriteDatabase:
         return await self.store.create_row(table, row_id, data, transaction_id=tx)
 
     async def _update(self, table: str, row: dict[str, Any], changes: dict[str, Any], tx: str | None = None):
-        data = {k: v for k, v in row.items() if k != "_row_id"}
+        # "id" puede ser el identificador técnico devuelto por el SDK.
+        # users y wallets no tienen una columna de negocio llamada "id".
+        data = {
+            k: v for k, v in row.items()
+            if k != "_row_id" and not (k == "id" and table in ("users", "wallets"))
+        }
         data.update(changes)
         if table in ("users", "wallets"):
             row_id = str(row.get("_row_id") or row.get("telegram_id"))

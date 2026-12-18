@@ -677,8 +677,8 @@ async def main() -> None:
         items = await db.get_competition_standings(competition_id)
         if not items:
             await message.answer(
-                f"🏆 CLASIFICACIÓN\\n{competition['name']}\\n\\n"
-                "🤖 Todavía no hay robots inscritos en esta competencia.\\n"
+                f"🏆 CLASIFICACIÓN\n{competition['name']}\n\n"
+                "🤖 Todavía no hay robots inscritos en esta competencia.\n"
                 "Cuando se registren participantes, aparecerán aquí."
             )
             return
@@ -700,7 +700,7 @@ async def main() -> None:
                 "",
                 "La tabla se actualizará cuando se publiquen resultados válidos.",
             ]
-            await message.answer("\\n".join(lines))
+            await message.answer("\n".join(lines))
             return
 
         medals = ["🥇", "🥈", "🥉"]
@@ -726,7 +726,7 @@ async def main() -> None:
             "",
             "Solo se cuentan combates finalizados con resultados válidos.",
         ])
-        await message.answer("\\n".join(lines))
+        await message.answer("\n".join(lines))
 
     @dp.message(F.text == "📊 Clasificación")
     @dp.message(Command("clasificacion"))

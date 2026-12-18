@@ -24,6 +24,23 @@ TABLES = (
     "wallet_transactions", "bet_commissions",
 )
 
+# Columnas de negocio válidas. Appwrite también devuelve metadatos de fila
+# (por ejemplo, "id" y "sequence") que nunca deben reenviarse como columnas.
+TABLE_COLUMNS = {
+    "users": {"telegram_id", "username", "first_name", "created_at"},
+    "matches": {"id", "title", "game", "scheduled_at", "status", "created_by", "created_at", "competition_id"},
+    "streams": {"id", "match_id", "platform", "url", "created_by", "created_at"},
+    "results": {"id", "match_id", "winner", "details", "published_by", "created_at"},
+    "audit_logs": {"id", "admin_id", "action", "target_id", "details", "created_at"},
+    "competitions": {"id", "name", "description", "starts_at", "ends_at", "status", "created_by", "created_at"},
+    "robots": {"id", "name", "description", "owner_telegram_id", "created_at"},
+    "competition_robots": {"competition_id", "robot_id", "registered_at"},
+    "wallets": {"telegram_id", "balance", "depleted_at", "created_at"},
+    "bets": {"id", "match_id", "user_id", "robot_side", "amount", "status", "opponent_bet_id", "created_at", "settled_at"},
+    "wallet_transactions": {"id", "user_id", "amount", "kind", "details", "created_at"},
+    "bet_commissions": {"id", "match_id", "bet_id", "amount", "created_at"},
+}
+
 
 def _dict(row: Any) -> dict[str, Any]:
     """Normaliza una fila TablesDB, conservando su ID técnico.
@@ -109,10 +126,13 @@ class AppwriteDatabase:
     async def _update(self, table: str, row: dict[str, Any], changes: dict[str, Any], tx: str | None = None):
         # "id" puede ser el identificador técnico devuelto por el SDK.
         # users y wallets no tienen una columna de negocio llamada "id".
-        data = {
-            k: v for k, v in row.items()
-            if k != "_row_id" and not (k == "id" and table in ("users", "wallets"))
-        }
+        allowed = TABLE_COLUMNS[table]
+        data = {k: v for k, v in row.items() if k in allowed}
+        unknown_changes = set(changes) - allowed
+        if unknown_changes:
+            raise ValueError(
+                f"Columnas no definidas para {table}: {sorted(unknown_changes)}"
+            )
         data.update(changes)
         if table in ("users", "wallets"):
             row_id = str(row.get("_row_id") or row.get("telegram_id"))

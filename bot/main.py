@@ -535,15 +535,21 @@ async def run_user_bot(settings, db) -> None:
         await message.answer("\n".join(lines))
 
 
-    async def send_competition_standings(message: Message, competition_id: int) -> None:
+    async def send_competition_standings(message: Message, competition_id: int, edit: bool = False) -> None:
+        async def respond(text: str) -> None:
+            if edit:
+                await message.edit_text(text)
+            else:
+                await show_public_view(message, text)
+
         competition = await db.get_competition(competition_id)
         if not competition:
-            await message.answer(f"No existe la competencia #{competition_id}.")
+            await respond(f"No existe la competencia #{competition_id}.")
             return
 
         items = await db.get_competition_standings(competition_id)
         if not items:
-            await message.answer(
+            await respond(
                 f"🏆 CLASIFICACIÓN\n{competition['name']}\n\n"
                 "🐓 Todavía no hay Gallos inscritos en esta competencia.\n"
                 "Cuando se registren participantes, aparecerán aquí."
@@ -567,7 +573,7 @@ async def run_user_bot(settings, db) -> None:
                 "",
                 "La tabla se actualizará cuando se publiquen resultados válidos.",
             ]
-            await message.answer("\n".join(lines))
+            await respond("\n".join(lines))
             return
 
         medals = ["🥇", "🥈", "🥉"]
@@ -593,7 +599,7 @@ async def run_user_bot(settings, db) -> None:
             "",
             "Solo se cuentan Topes finalizados con resultados válidos.",
         ])
-        await message.answer("\n".join(lines))
+        await respond("\n".join(lines))
 
     @dp.message(F.text == "📊 Clasificación")
     @dp.message(Command("clasificacion"))
@@ -629,7 +635,7 @@ async def run_user_bot(settings, db) -> None:
     @dp.callback_query(F.data.startswith("standings:"))
     async def competition_standings_callback(callback: CallbackQuery) -> None:
         competition_id = int(callback.data.split(":")[1])
-        await send_competition_standings(callback.message, competition_id)
+        await send_competition_standings(callback.message, competition_id, edit=True)
         await callback.answer()
 
     @dp.message(F.text == "🐓 Topes")

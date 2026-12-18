@@ -128,6 +128,7 @@ Configura tu ID en `ADMIN_IDS` antes de usarlos.
 - `/nuevo_combate ID_COMPETENCIA | Robot Rojo vs Robot Azul | Juego | 2026-12-20 19:00` (asociado a una competencia).
 - `/transmision ID_COMBATE | YouTube | https://...`
 - `/iniciar_combate ID_COMBATE` — marcar el combate en vivo y cerrar apuestas.
+- `/comisiones` — consultar la comisión virtual acumulada (solo administradores).
 - `/resultado ID_COMBATE | Robot ganador | Detalles opcionales` — publica el resultado y liquida las apuestas.
 
 El ID del combate aparece en las listas del bot. Para registrar un resultado, el combate debe existir.

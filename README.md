@@ -8,6 +8,7 @@ Primera versión gratuita del bot para organizar competencias de robots virtuale
 - Consulta de competencias abiertas, combates, transmisiones y resultados.
 - Registro de robots por usuario e inscripción en competencias.
 - Lista pública de robots participantes.
+- Asociación de combates a competencias y consulta de enfrentamientos por torneo.
 - Perfil básico.
 - Comandos administrativos protegidos por una lista de IDs.
 - Base de datos SQLite local: no requiere Supabase, Appwrite ni tarjeta de crédito.
@@ -87,6 +88,7 @@ Mantén esa ventana abierta mientras quieras que el bot esté funcionando. Si ap
 - `/inscribir_robot ID_COMPETENCIA | ID_ROBOT` — inscribir un robot.
 - `/participantes ID_COMPETENCIA` — ver los robots inscritos.
 - `/combates` — próximos combates y combates en curso.
+- `/combates_competencia ID` — consultar los combates de una competencia.
 - `/transmisiones` — enlaces de transmisiones publicados.
 - `/resultados` — resultados publicados.
 - `/perfil` — ver tu perfil.
@@ -97,7 +99,8 @@ Configura tu ID en `ADMIN_IDS` antes de usarlos.
 
 - `/nueva_competencia Nombre | Descripción | Fecha de inicio | Fecha de fin`
 - `/estado_competencia ID | abierta/activa/finalizada/cancelada`
-- `/nuevo_combate Robot Rojo vs Robot Azul | Juego | 2026-12-20 19:00`
+- `/nuevo_combate Robot Rojo vs Robot Azul | Juego | 2026-12-20 19:00` (sin competencia).
+- `/nuevo_combate ID_COMPETENCIA | Robot Rojo vs Robot Azul | Juego | 2026-12-20 19:00` (asociado a una competencia).
 - `/transmision ID_COMBATE | YouTube | https://...`
 - `/resultado ID_COMBATE | Robot ganador | Detalles opcionales`
 
@@ -111,7 +114,7 @@ La base de datos se guarda en `data/robot_arena.db`. Para hacer una copia de seg
 
 - Panel administrativo web.
 - Edición y cancelación de combates.
-- Asociación de combates a competencias y clasificación.
+- Clasificación automática de robots por resultados.
 - Publicación automática de avisos.
 - Copias de seguridad guiadas.
 

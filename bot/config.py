@@ -14,6 +14,10 @@ class Settings:
     admin_bot_token: str
     admin_ids: set[int]
     database_path: Path
+    appwrite_endpoint: str
+    appwrite_project_id: str
+    appwrite_database_id: str
+    appwrite_api_key: str
 
 
 def load_settings() -> Settings:
@@ -42,9 +46,16 @@ def load_settings() -> Settings:
     database_path = Path(
         os.getenv("DATABASE_PATH", str(PROJECT_ROOT / "data" / "robot_arena.db"))
     )
+
     return Settings(
         bot_token=token,
         admin_bot_token=admin_bot_token,
         admin_ids=admin_ids,
         database_path=database_path,
+        appwrite_endpoint=os.getenv(
+            "APPWRITE_ENDPOINT", "https://nyc.cloud.appwrite.io/v1"
+        ).strip(),
+        appwrite_project_id=os.getenv("APPWRITE_PROJECT_ID", "").strip(),
+        appwrite_database_id=os.getenv("APPWRITE_DATABASE_ID", "gallofight_db").strip(),
+        appwrite_api_key=os.getenv("APPWRITE_API_KEY", "").strip(),
     )

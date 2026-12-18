@@ -38,6 +38,7 @@ def build_help_text() -> str:
         "/competencia ID — detalles de una competencia\n"
         "/registrar_robot Nombre | Descripción — registrar tu robot\n"
         "/mis_robots — ver tus robots\n"
+        "/robot ID — perfil, estadísticas e historial de un robot\n"
         "/inscribir_robot ID_COMPETENCIA | ID_ROBOT — inscribir un robot\n"
         "/participantes ID_COMPETENCIA — ver robots inscritos\n"
         "/clasificacion ID_COMPETENCIA — tabla de posiciones\n"
@@ -183,6 +184,49 @@ async def main() -> None:
                 f"✅ Robot registrado: {parts[0]} (ID #{result}).\n"
                 "Guarda su ID para inscribirlo en una competencia."
             )
+
+    @dp.message(Command("robot"))
+    async def robot_profile(message: Message) -> None:
+        await register(message)
+        raw = (message.text or "").partition(" ")[2].strip()
+        try:
+            robot_id = int(raw.lstrip("#"))
+        except ValueError:
+            await message.answer("Uso: /robot ID_ROBOT")
+            return
+
+        profile = await db.get_robot_profile(robot_id)
+        if not profile:
+            await message.answer(f"No existe el robot #{robot_id}.")
+            return
+
+        robot = profile["robot"]
+        owner = f"@{robot['username']}" if robot["username"] else robot["first_name"]
+        lines = [
+            f"🤖 PERFIL — {robot['name']}",
+            f"ID: #{robot['id']}",
+            f"Piloto: {owner or 'No disponible'}",
+            f"Descripción: {robot['description'] or 'Sin descripción.'}",
+            "",
+            "📊 ESTADÍSTICAS",
+            f"Combates: {profile['played']}",
+            f"Victorias: {profile['wins']}",
+            f"Derrotas: {profile['losses']}",
+            f"Porcentaje de victorias: {profile['win_rate']:.1f}%",
+            "",
+            "📜 ÚLTIMOS COMBATES",
+        ]
+        if not profile["history"]:
+            lines.append("Todavía no tiene combates con resultados válidos.")
+        else:
+            for match in profile["history"]:
+                outcome = "🏆 Victoria" if match["won"] else "❌ Derrota"
+                competition = f" | {match['competition_name']}" if match["competition_name"] else ""
+                lines.append(
+                    f"#{match['match_id']} — {match['title']}\n"
+                    f"{outcome} | {match['scheduled_at']}{competition}"
+                )
+        await message.answer("\n".join(lines))
 
     @dp.message(Command("inscribir_robot"))
     async def enroll_robot(message: Message) -> None:

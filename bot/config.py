@@ -18,6 +18,7 @@ class Settings:
     appwrite_project_id: str
     appwrite_database_id: str
     appwrite_api_key: str
+    storage_backend: str
 
 
 def load_settings() -> Settings:
@@ -58,4 +59,5 @@ def load_settings() -> Settings:
         appwrite_project_id=os.getenv("APPWRITE_PROJECT_ID", "").strip(),
         appwrite_database_id=os.getenv("APPWRITE_DATABASE_ID", "gallofight_db").strip(),
         appwrite_api_key=os.getenv("APPWRITE_API_KEY", "").strip(),
+        storage_backend=os.getenv("STORAGE_BACKEND", "sqlite").strip().lower(),
     )

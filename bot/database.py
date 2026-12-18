@@ -158,8 +158,6 @@ class Database:
 
     async def get_robot_profile(self, robot_id: int) -> dict[str, Any] | None:
         """Devuelve estadísticas e historial del robot a partir de resultados válidos."""
-        import re
-
         async with self.connect() as db:
             cursor = await db.execute(
                 """
@@ -195,7 +193,7 @@ class Database:
         losses = 0
         for match in completed_matches:
             participants = re.split(
-                r"\\s+vs\\.?\\s+", match["title"], maxsplit=1, flags=re.IGNORECASE
+                r"\s+vs\.?\s+", match["title"], maxsplit=1, flags=re.IGNORECASE
             )
             if len(participants) != 2:
                 continue

@@ -912,6 +912,18 @@ class Database:
             )
             return [dict(row) for row in await cursor.fetchall()]
 
+    async def get_admin_commissions(self) -> dict[str, Any]:
+        async with self.connect() as db:
+            cursor = await db.execute(
+                """
+                SELECT COALESCE(SUM(amount), 0) AS total,
+                       COUNT(*) AS pairs
+                FROM bet_commissions
+                """
+            )
+            row = await cursor.fetchone()
+            return dict(row)
+
     async def list_user_bets(self, user_id: int, limit: int = 20) -> list[Any]:
         async with self.connect() as db:
             cursor = await db.execute(

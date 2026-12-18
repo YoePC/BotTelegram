@@ -236,12 +236,73 @@ async def main() -> None:
             if not value:
                 await message.answer("Escribe la fecha y hora del combate.")
                 return
-            result = await db.create_match(draft["title"], draft["game"], value, message.from_user.id, None)
-            admin_match_drafts.pop(message.from_user.id, None)
+            draft["scheduled_at"] = value
+            draft["step"] = "competition"
+            competitions = await db.list_competitions()
+            rows = [
+                [InlineKeyboardButton(
+                    text=f"🏆 {item['name']}",
+                    callback_data=f"adminmatchcomp:{item['id']}"
+                )]
+                for item in competitions
+            ]
+            rows.append([
+                InlineKeyboardButton(
+                    text="Sin competencia",
+                    callback_data="adminmatchcomp:none"
+                )
+            ])
+            rows.append([
+                InlineKeyboardButton(text="❌ Cancelar", callback_data="admincreatecancel")
+            ])
             await message.answer(
-                f"✅ ¡Combate creado!\n\n🥊 {draft['title']}\n🎮 Juego: {draft['game']}\n📅 Fecha: {value}\n\nYa aparece en la lista de combates.",
-                reply_markup=main_keyboard()
+                "🏆 ¿A qué competencia pertenece este combate?\\n"
+                "También puedes crearlo sin asociarlo a una competencia.",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
             )
+            return
+
+    @dp.callback_query(F.data.startswith("adminmatchcomp:"))
+    async def admin_finish_match_creation(callback: CallbackQuery) -> None:
+        if not callback.from_user or callback.from_user.id not in settings.admin_ids:
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        draft = admin_match_drafts.get(callback.from_user.id)
+        if not draft or draft.get("step") != "competition":
+            await callback.answer("No hay una creación de combate pendiente.", show_alert=True)
+            return
+
+        raw_competition_id = callback.data.split(":", 1)[1]
+        competition_id = None if raw_competition_id == "none" else int(raw_competition_id)
+        result = await db.create_match(
+            draft["title"], draft["game"], draft["scheduled_at"],
+            callback.from_user.id, competition_id
+        )
+        if result == "competition_not_found":
+            await callback.answer("La competencia ya no existe.", show_alert=True)
+            return
+        if result == "competition_inactive":
+            await callback.answer("La competencia ya no acepta combates.", show_alert=True)
+            return
+
+        admin_match_drafts.pop(callback.from_user.id, None)
+        competition_note = (
+            f"\\n🏆 Competencia: {draft.get('competition_name', '')}"
+            if competition_id is not None else "\\n📌 Sin competencia asociada"
+        )
+        if competition_id is not None:
+            competition = await db.get_competition(competition_id)
+            competition_note = f"\\n🏆 Competencia: {competition['name']}" if competition else ""
+        await callback.message.answer(
+            f"✅ ¡Combate creado correctamente!\\n\\n"
+            f"🥊 {draft['title']}\\n"
+            f"🎮 Videojuego: {draft['game']}\\n"
+            f"📅 Fecha: {draft['scheduled_at']}"
+            f"{competition_note}\\n\\n"
+            "El combate ya aparece en la lista de combates.",
+            reply_markup=main_keyboard()
+        )
+        await callback.answer("Combate creado.")
 
     @dp.callback_query(F.data.startswith("adminlive:"))
     async def admin_start_match(callback: CallbackQuery) -> None:

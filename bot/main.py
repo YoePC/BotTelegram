@@ -668,16 +668,7 @@ async def main() -> None:
         await message.answer("\n".join(lines))
 
 
-    @dp.message(F.text == "📊 Clasificación")
-    @dp.message(Command("clasificacion"))
-    async def competition_standings(message: Message) -> None:
-        await register(message)
-        raw = (message.text or "").partition(" ")[2].strip()
-        try:
-            competition_id = int(raw.lstrip("#"))
-        except ValueError:
-            await message.answer("Uso: /clasificacion ID_COMPETENCIA")
-            return
+    async def send_competition_standings(message: Message, competition_id: int) -> None:
         competition = await db.get_competition(competition_id)
         if not competition:
             await message.answer(f"No existe la competencia #{competition_id}.")
@@ -689,12 +680,48 @@ async def main() -> None:
         lines = [f"📊 CLASIFICACIÓN — {competition['name']}", ""]
         for position, item in enumerate(items, start=1):
             lines.append(
-                f"{position}. {item['name']} — {item['points']} pts\n"
+                f"{position}. {item['name']} — {item['points']} pts\\n"
                 f"   Combates: {item['played']} | Victorias: {item['wins']} | Derrotas: {item['losses']}"
             )
-        lines.append("\nPuntuación: 3 puntos por victoria; 0 por derrota.")
+        lines.append("\\nPuntuación: 3 puntos por victoria; 0 por derrota.")
         lines.append("Solo se cuentan resultados válidos de combates finalizados.")
-        await message.answer("\n".join(lines))
+        await message.answer("\\n".join(lines))
+
+    @dp.message(F.text == "📊 Clasificación")
+    @dp.message(Command("clasificacion"))
+    async def competition_standings(message: Message) -> None:
+        await register(message)
+        raw = (message.text or "").partition(" ")[2].strip()
+        if raw:
+            try:
+                competition_id = int(raw.lstrip("#"))
+            except ValueError:
+                await message.answer("Uso: /clasificacion ID_COMPETENCIA")
+                return
+            await send_competition_standings(message, competition_id)
+            return
+
+        competitions = await db.list_competitions(include_all=True)
+        if not competitions:
+            await message.answer("Todavía no hay competencias creadas.")
+            return
+        rows = [
+            [InlineKeyboardButton(
+                text=f"📊 #{item['id']} — {item['name']}",
+                callback_data=f"standings:{item['id']}"
+            )]
+            for item in competitions
+        ]
+        await message.answer(
+            "📊 SELECCIONA UNA COMPETENCIA PARA VER SU CLASIFICACIÓN:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
+        )
+
+    @dp.callback_query(F.data.startswith("standings:"))
+    async def competition_standings_callback(callback: CallbackQuery) -> None:
+        competition_id = int(callback.data.split(":")[1])
+        await send_competition_standings(callback.message, competition_id)
+        await callback.answer()
 
     @dp.message(F.text == "🥊 Combates")
     @dp.message(Command("combates"))

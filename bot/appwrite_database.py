@@ -8,6 +8,7 @@ de IDs y el orden FIFO.
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 import re
 from datetime import datetime, timezone
 from typing import Any
@@ -45,6 +46,14 @@ class AppwriteDatabase:
     def __init__(self, store: AppwriteStore):
         self.store = store
         self._id_lock = asyncio.Lock()
+        self._write_lock = asyncio.Lock()
+
+    @asynccontextmanager
+    async def _transaction(self):
+        # Una sola instancia del bot debe escribir en esta base.
+        async with self._write_lock:
+            async with self.store.transaction() as tx:
+                yield tx
 
     async def initialize(self) -> None:
         # No crea ni modifica el esquema ni importa datos en tiempo de ejecución.
@@ -97,7 +106,7 @@ class AppwriteDatabase:
         }, tx)
 
     async def create_competition(self, name: str, description: str, starts_at: str, ends_at: str, admin_id: int) -> int:
-        async with self.store.transaction() as tx:
+        async with self._transaction() as tx:
             ident = await self._next_id("competitions", tx)
             await self._insert("competitions", {
                 "id": ident, "name": name, "description": description,
@@ -117,7 +126,7 @@ class AppwriteDatabase:
         return await self._one("competitions", "id", competition_id)
 
     async def create_robot(self, name: str, description: str, owner_telegram_id: int) -> str:
-        async with self.store.transaction() as tx:
+        async with self._transaction() as tx:
             if any(r.get("owner_telegram_id") == owner_telegram_id and r.get("name", "").casefold() == name.casefold() for r in await self._rows("robots", tx)):
                 return "duplicate"
             if not await self._one("users", "telegram_id", owner_telegram_id, tx):
@@ -199,7 +208,7 @@ class AppwriteDatabase:
         return sorted(ranking.values(), key=lambda x: (-x["points"], -x["wins"], -x["win_rate"], -x["played"], x["name"].casefold(), x["robot_id"]))
 
     async def register_robot_for_competition(self, competition_id: int, robot_id: int, owner_telegram_id: int) -> str:
-        async with self.store.transaction() as tx:
+        async with self._transaction() as tx:
             comp = await self._one("competitions", "id", competition_id, tx)
             if not comp: return "competition_not_found"
             if comp.get("status") != "registration": return "registration_closed"
@@ -239,7 +248,7 @@ class AppwriteDatabase:
         return sorted(standings.values(), key=lambda x: (-x["points"], -x["wins"], -x["played"], x["name"].casefold()))
 
     async def set_competition_status(self, competition_id: int, status: str, admin_id: int) -> bool:
-        async with self.store.transaction() as tx:
+        async with self._transaction() as tx:
             comp = await self._one("competitions", "id", competition_id, tx)
             if not comp: return False
             await self._update("competitions", comp, {"status": status}, tx)
@@ -247,7 +256,7 @@ class AppwriteDatabase:
         return True
 
     async def register_user(self, telegram_id: int, username: str | None, first_name: str) -> None:
-        async with self.store.transaction() as tx:
+        async with self._transaction() as tx:
             user = await self._one("users", "telegram_id", telegram_id, tx)
             if user:
                 await self._update("users", user, {"username": username, "first_name": first_name}, tx)
@@ -261,7 +270,7 @@ class AppwriteDatabase:
         return await self._one("users", "telegram_id", telegram_id)
 
     async def create_match(self, title: str, game: str, scheduled_at: str, admin_id: int, competition_id: int | None = None) -> int | str:
-        async with self.store.transaction() as tx:
+        async with self._transaction() as tx:
             if competition_id is not None:
                 comp = await self._one("competitions", "id", competition_id, tx)
                 if not comp: return "competition_not_found"
@@ -284,7 +293,7 @@ class AppwriteDatabase:
         return [{**r, "winner": (results.get(r["id"]) or {}).get("winner"), "result_details": (results.get(r["id"]) or {}).get("details")} for r in rows]
 
     async def add_stream(self, match_id: int, platform: str, url: str, admin_id: int) -> bool:
-        async with self.store.transaction() as tx:
+        async with self._transaction() as tx:
             if not await self._one("matches", "id", match_id, tx): return False
             ident = await self._next_id("streams", tx)
             await self._insert("streams", {"id": ident, "match_id": match_id, "platform": platform, "url": url, "created_by": admin_id, "created_at": _now()}, tx)
@@ -300,7 +309,7 @@ class AppwriteDatabase:
         return sorted(rows, key=lambda r: int(r["id"]), reverse=True)[:limit]
 
     async def publish_result(self, match_id: int, winner: str, details: str, admin_id: int) -> str:
-        async with self.store.transaction() as tx:
+        async with self._transaction() as tx:
             match = await self._one("matches", "id", match_id, tx)
             if not match: return "not_found"
             if match.get("status") == "finished": return "already_finished"
@@ -352,7 +361,7 @@ class AppwriteDatabase:
         return "ok"
 
     async def set_match_live(self, match_id: int, admin_id: int) -> tuple[str, int]:
-        async with self.store.transaction() as tx:
+        async with self._transaction() as tx:
             match = await self._one("matches", "id", match_id, tx)
             if not match: return "not_found", 0
             if match.get("status") != "scheduled": return "invalid_status", 0
@@ -373,7 +382,7 @@ class AppwriteDatabase:
         return {k: wallet.get(k) for k in ("balance", "depleted_at")} if wallet else None
 
     async def claim_recharge(self, telegram_id: int) -> tuple[str, int]:
-        async with self.store.transaction() as tx:
+        async with self._transaction() as tx:
             wallet = await self._one("wallets", "telegram_id", telegram_id, tx)
             if not wallet: return "wallet_not_found", 0
             balance = int(wallet.get("balance", 0))
@@ -401,7 +410,7 @@ class AppwriteDatabase:
         side = side.upper()
         if amount < 10 or amount % 10: return {"status": "invalid_amount"}
         if side not in ("A", "B"): return {"status": "invalid_side"}
-        async with self.store.transaction() as tx:
+        async with self._transaction() as tx:
             match = await self._one("matches", "id", match_id, tx)
             if not match: return {"status": "match_not_found"}
             if match.get("status") != "scheduled": return {"status": "betting_closed"}

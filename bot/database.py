@@ -1123,3 +1123,69 @@ class Database:
             await db.execute("INSERT INTO audit_logs (admin_id, action, target_id, details) VALUES (?, ?, ?, ?)", (admin_id, "toggle_payment_method", method_id, "active" if active else "inactive"))
             await db.commit()
             return True
+
+
+    async def create_deposit_request(
+        self, user_id: int, payment_method_id: int, currency: str,
+        amount_minor: int, reference: str,
+    ) -> int:
+        currency = currency.upper()
+        if currency not in {"USD", "DOP", "CUP"} or amount_minor <= 0:
+            raise ValueError("Moneda o importe no válido.")
+        reference = reference.strip()
+        if not reference or len(reference) > 160:
+            raise ValueError("La referencia es obligatoria y debe tener 160 caracteres o menos.")
+        async with self.connect() as db:
+            method = await (await db.execute(
+                "SELECT id FROM payment_methods WHERE id = ? AND currency = ? AND is_active = 1",
+                (payment_method_id, currency),
+            )).fetchone()
+            if not method:
+                raise ValueError("El método ya no está disponible para esa moneda.")
+            cursor = await db.execute(
+                """INSERT INTO deposit_requests
+                (user_id, payment_method_id, currency, amount_minor, reference, status)
+                VALUES (?, ?, ?, ?, ?, 'pending_review')""",
+                (user_id, payment_method_id, currency, amount_minor, reference),
+            )
+            await db.commit()
+            return int(cursor.lastrowid)
+
+    async def list_deposit_requests(self, status: str | None = None, limit: int = 30) -> list[Any]:
+        allowed = {"pending_review", "verified", "rejected"}
+        if status is not None and status not in allowed:
+            raise ValueError("Estado de solicitud no válido.")
+        async with self.connect() as db:
+            query = """SELECT d.*, u.username, u.first_name, u.display_name,
+                       p.name AS method_name
+                       FROM deposit_requests d
+                       LEFT JOIN users u ON u.telegram_id = d.user_id
+                       LEFT JOIN payment_methods p ON p.id = d.payment_method_id"""
+            params: list[Any] = []
+            if status:
+                query += " WHERE d.status = ?"
+                params.append(status)
+            query += " ORDER BY d.id DESC LIMIT ?"
+            params.append(max(1, min(int(limit), 100)))
+            return await (await db.execute(query, params)).fetchall()
+
+    async def review_deposit_request(
+        self, request_id: int, status: str, admin_id: int, note: str = "",
+    ) -> bool:
+        if status not in {"verified", "rejected"}:
+            raise ValueError("La revisión debe ser verified o rejected.")
+        async with self.connect() as db:
+            cursor = await db.execute(
+                """UPDATE deposit_requests
+                   SET status = ?, reviewed_by = ?, review_note = ?, reviewed_at = CURRENT_TIMESTAMP
+                   WHERE id = ? AND status = 'pending_review'""",
+                (status, admin_id, note.strip()[:1000], request_id),
+            )
+            if cursor.rowcount != 1:
+                return False
+            await db.execute(
+                "INSERT INTO audit_logs (admin_id, action, target_id, details) VALUES (?, ?, ?, ?)",
+                (admin_id, "review_deposit_request", request_id, status),
+            )
+            await db.commit()
+            return True

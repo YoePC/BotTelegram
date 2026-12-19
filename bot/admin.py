@@ -1370,8 +1370,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             draft["recipient_label"] = value
             draft["step"] = "recipient_details"
             await message.answer(
-                "Paso 6 de 6: escribe los datos públicos necesarios para identificar el destino del pago "
-                "Introduce aquí el número de cuenta o tarjeta receptora, o el correo/teléfono de Zelle. Se guardará cifrado. Nunca introduzcas CVV, PIN, contraseña ni códigos de autenticación."
+                "Paso 6 de 6: introduce el número de cuenta o tarjeta receptora, o el correo/teléfono asociado a Zelle. Estos datos se guardarán cifrados. Nunca introduzcas CVV, PIN, contraseña ni códigos de autenticación."
             )
         elif step == "recipient_details":
             draft["recipient_details"] = value

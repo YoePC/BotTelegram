@@ -12,7 +12,7 @@ class MemoryStore:
         self.tables = {name: {} for name in (
             "users", "matches", "streams", "results", "audit_logs", "competitions",
             "robots", "competition_robots", "wallets", "bets",
-            "wallet_transactions", "bet_commissions",
+            "wallet_transactions", "bet_commissions", "payment_methods", "deposit_requests",
         )}
 
     @asynccontextmanager
@@ -54,6 +54,39 @@ class AppwriteDatabaseTests(unittest.TestCase):
     def setUp(self):
         self.store = MemoryStore()
         self.db = AppwriteDatabase(self.store)
+
+
+    def test_deposit_requests_are_reviewed_without_crediting_wallet(self):
+        async def run():
+            await self.db.register_user(303, "deposit_user", "Deposit User")
+            method_id = await self.db.create_payment_method(
+                "Transferencia", "transferencia", "DOP",
+                "Instrucciones", "Titular", "Cuenta", 9001,
+            )
+            before = await self.db.get_wallet(303)
+            request_id = await self.db.create_deposit_request(
+                303, method_id, "DOP", 125050, "REF-DOP-1"
+            )
+            pending = await self.db.list_deposit_requests("pending_review")
+            after = await self.db.get_wallet(303)
+
+            self.assertEqual(len(pending), 1)
+            self.assertEqual(pending[0]["id"], request_id)
+            self.assertEqual(pending[0]["amount_minor"], 125050)
+            self.assertEqual(pending[0]["method_name"], "Transferencia")
+            self.assertEqual(after["balance"], before["balance"])
+
+            self.assertTrue(await self.db.review_deposit_request(
+                request_id, "verified", 9001, "Revisado"
+            ))
+            self.assertFalse(await self.db.review_deposit_request(
+                request_id, "rejected", 9001, "Intento duplicado"
+            ))
+            verified = await self.db.list_deposit_requests("verified")
+            self.assertEqual(len(verified), 1)
+            self.assertEqual(verified[0]["reviewed_by"], 9001)
+
+        asyncio.run(run())
 
     def test_register_users_and_wallets(self):
         async def run():

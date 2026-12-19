@@ -72,6 +72,8 @@ class AppwriteDatabaseTests(unittest.TestCase):
             await self.db.register_user(202, "beta", "Beta")
             self.assertEqual(await self.db.count_users(), 2)
             self.assertEqual(await self.db.count_users(banned_only=True), 0)
+            found = await self.db.search_users("alpha")
+            self.assertEqual([user["telegram_id"] for user in found], [101])
 
             self.assertTrue(await self.db.set_user_banned(202, True))
             banned = await self.db.list_users(banned_only=True)

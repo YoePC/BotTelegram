@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 from typing import Any
 from contextlib import asynccontextmanager
 
@@ -1102,6 +1103,9 @@ class Database:
         currency = currency.upper()
         if currency not in {"USD", "DOP", "CUP"}: raise ValueError("Moneda no permitida.")
         if kind not in {"transferencia", "tarjeta", "billetera", "otro"}: raise ValueError("Tipo de método no permitido.")
+        sensitive_text = " ".join((instructions, recipient_label, recipient_details))
+        if re.search(r"(?<!\\d)(?:\\d[ -]?){13,19}(?!\\d)", sensitive_text):
+            raise ValueError("No almacenes números completos de tarjetas. Usa un proveedor de pagos autorizado o instrucciones sin datos de tarjeta.")
         async with self.connect() as db:
             cursor = await db.execute("INSERT INTO payment_methods (name, kind, currency, instructions, recipient_label, recipient_details, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (name.strip(), kind, currency, instructions.strip(), recipient_label.strip(), recipient_details.strip(), admin_id))

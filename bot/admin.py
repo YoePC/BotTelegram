@@ -46,6 +46,13 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
 
     admin_match_drafts: dict[int, dict[str, str]] = {}
 
+    def user_value(user, key: str, default=None):
+        try:
+            value = user[key]
+            return default if value is None else value
+        except (KeyError, IndexError):
+            return default
+
     async def show_admin_dashboard(target, answer_callback=None) -> None:
         matches = await db.list_matches()
         competitions = await db.list_competitions(include_all=True)
@@ -130,9 +137,11 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if not users:
             lines.append("No hay usuarios en esta sección.")
         for user in users:
-            display = user["display_name"] or user["first_name"] or "Sin nombre"
-            username = f"@{user['username']}" if user["username"] else "Sin @usuario"
-            state = "🚫 BANEADO" if bool(user["is_banned"]) else "🟢 Activo"
+            display = user_value(user, "display_name") or user_value(user, "first_name") or "Sin nombre"
+            username_value = user_value(user, "username")
+            username = f"@{username_value}" if username_value else "Sin @usuario"
+            is_banned = bool(user_value(user, "is_banned", False))
+            state = "🚫 BANEADO" if is_banned else "🟢 Activo"
             lines.append(f"{display} · {state}\n{username} · ID: {user['telegram_id']}")
             rows.append([InlineKeyboardButton(
                 text=f"{'🚫' if bool(user['is_banned']) else '👤'} {str(display)[:25]} · {user['telegram_id']}",
@@ -184,9 +193,10 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if not user:
             await callback.answer("Usuario no encontrado.", show_alert=True)
             return
-        display = user["display_name"] or user["first_name"] or "Sin nombre"
-        username = f"@{user['username']}" if user["username"] else "No configurado"
-        banned = bool(user["is_banned"])
+        display = user_value(user, "display_name") or user_value(user, "first_name") or "Sin nombre"
+        username_value = user_value(user, "username")
+        username = f"@{username_value}" if username_value else "No configurado"
+        banned = bool(user_value(user, "is_banned", False))
         rows = []
         if banned:
             rows.append([InlineKeyboardButton(text="♻️ Desbanear usuario", callback_data=f"adminuserunban:{user_id}")])
@@ -221,7 +231,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if not user:
             await callback.answer("Usuario no encontrado.", show_alert=True)
             return
-        display = user["display_name"] or user["first_name"] or str(user_id)
+        display = user_value(user, "display_name") or user_value(user, "first_name") or str(user_id)
         await callback.message.edit_text(
             f"⚠️ ¿Confirmas banear a {display} (ID {user_id})?\n"
             "No podrá utilizar el bot público. Sus datos y saldo se conservarán.",

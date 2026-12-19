@@ -141,6 +141,35 @@ class Database:
                     amount INTEGER NOT NULL,
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
+
+                CREATE TABLE IF NOT EXISTS payment_methods (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    currency TEXT NOT NULL CHECK(currency IN ('USD', 'DOP', 'CUP')),
+                    instructions TEXT NOT NULL,
+                    recipient_label TEXT NOT NULL DEFAULT '',
+                    recipient_details TEXT NOT NULL DEFAULT '',
+                    is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0, 1)),
+                    created_by INTEGER NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE TABLE IF NOT EXISTS deposit_requests (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL REFERENCES users(telegram_id),
+                    payment_method_id INTEGER NOT NULL REFERENCES payment_methods(id),
+                    currency TEXT NOT NULL CHECK(currency IN ('USD', 'DOP', 'CUP')),
+                    amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
+                    reference TEXT NOT NULL DEFAULT '',
+                    proof_file_id TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'pending_review'
+                        CHECK(status IN ('pending_review', 'verified', 'rejected')),
+                    reviewed_by INTEGER,
+                    review_note TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    reviewed_at TEXT
+                );
                 """
             )
             user_columns = await db.execute("PRAGMA table_info(users)")
@@ -1068,3 +1097,29 @@ class Database:
                 (limit,),
             )
             return await cursor.fetchall()
+
+    async def create_payment_method(self, name: str, kind: str, currency: str, instructions: str, recipient_label: str, recipient_details: str, admin_id: int) -> int:
+        currency = currency.upper()
+        if currency not in {"USD", "DOP", "CUP"}: raise ValueError("Moneda no permitida.")
+        if kind not in {"transferencia", "tarjeta", "billetera", "otro"}: raise ValueError("Tipo de método no permitido.")
+        async with self.connect() as db:
+            cursor = await db.execute("INSERT INTO payment_methods (name, kind, currency, instructions, recipient_label, recipient_details, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (name.strip(), kind, currency, instructions.strip(), recipient_label.strip(), recipient_details.strip(), admin_id))
+            ident = int(cursor.lastrowid)
+            await db.execute("INSERT INTO audit_logs (admin_id, action, target_id, details) VALUES (?, ?, ?, ?)", (admin_id, "create_payment_method", ident, f"{name.strip()} [{currency}]"))
+            await db.commit()
+            return ident
+
+    async def list_payment_methods(self, active_only: bool = False) -> list[Any]:
+        async with self.connect() as db:
+            query = "SELECT * FROM payment_methods" + (" WHERE is_active = 1" if active_only else "")
+            cursor = await db.execute(query + " ORDER BY id DESC")
+            return await cursor.fetchall()
+
+    async def set_payment_method_active(self, method_id: int, active: bool, admin_id: int) -> bool:
+        async with self.connect() as db:
+            cursor = await db.execute("UPDATE payment_methods SET is_active = ? WHERE id = ?", (int(active), method_id))
+            if cursor.rowcount != 1: return False
+            await db.execute("INSERT INTO audit_logs (admin_id, action, target_id, details) VALUES (?, ?, ?, ?)", (admin_id, "toggle_payment_method", method_id, "active" if active else "inactive"))
+            await db.commit()
+            return True

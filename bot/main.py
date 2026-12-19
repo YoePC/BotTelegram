@@ -38,6 +38,14 @@ def contains_emoji(value: str) -> bool:
     return bool(EMOJI_PATTERN.search(value))
 
 
+def parse_positive_callback_int(raw: str, maximum: int = 2_147_483_647) -> int | None:
+    """Valida enteros positivos recibidos en callback_data de Telegram."""
+    if not raw.isascii() or not raw.isdecimal():
+        return None
+    value = int(raw)
+    return value if 1 <= value <= maximum else None
+
+
 class PublicInputGuard(BaseMiddleware):
     """Bloquea archivos y contenido multimedia; solo acepta texto sin emoji."""
 
@@ -116,12 +124,6 @@ async def run_user_bot(settings, db) -> None:
         return InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🎯 Apostar en este Tope", callback_data=f"betmatch:{match_id}")]
         ])
-
-    def parse_positive_callback_int(raw: str, maximum: int = 2_147_483_647) -> int | None:
-        if not raw.isascii() or not raw.isdecimal():
-            return None
-        value = int(raw)
-        return value if 1 <= value <= maximum else None
 
     @dp.callback_query(F.data.startswith("betmatch:"))
     async def choose_bet_match(callback: CallbackQuery) -> None:

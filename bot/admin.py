@@ -43,6 +43,7 @@ def admin_keyboard() -> ReplyKeyboardMarkup:
             [KeyboardButton(text="🏠 Inicio"), KeyboardButton(text="📋 Topes")],
             [KeyboardButton(text="🏆 Competencias"), KeyboardButton(text="📊 Comisiones")],
             [KeyboardButton(text="👥 Usuarios"), KeyboardButton(text="💳 Métodos de pago")],
+            [KeyboardButton(text="💵 Depósitos")],
             [KeyboardButton(text="➕ Crear Tope"), KeyboardButton(text="❔ Ayuda")],
         ],
         resize_keyboard=True,
@@ -397,6 +398,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             "/resultado ID | Gallo ganador | Detalles\n"
             "/comisiones — consultar comisiones\n"
             "/metodos — gestionar métodos de pago\n"
+            "/depositos — revisar solicitudes de depósito\n"
             "/buscar_usuario ID, nombre o @usuario — buscar usuarios\n"
             "/cancelar — cancelar un proceso en curso"
         )
@@ -1384,6 +1386,118 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
                 "Recuerda que registrar un método no verifica automáticamente los pagos."
             )
             await show_payment_methods(message)
+
+    @dp.message(Command("depositos"))
+    async def admin_deposit_requests(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ No autorizado.")
+            return
+        requests = await db.list_deposit_requests(status="pending_review", limit=30)
+        if not requests:
+            await message.answer("No hay solicitudes de depósito pendientes.")
+            return
+        await message.answer(
+            "💵 SOLICITUDES PENDIENTES\n\n"
+            "Selecciona una solicitud para revisar. Verificarla aquí solo registra la revisión; "
+            "no acredita créditos ni modifica saldos.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(
+                    text=f"#{item['id']} · {item.get('display_name') or item.get('first_name') or item['user_id']} · "
+                         f"{int(item['amount_minor']) // 100}.{int(item['amount_minor']) % 100:02d} {item['currency']}",
+                    callback_data=f"depositreview:view:{item['id']}",
+                )]
+                for item in requests
+            ]),
+        )
+
+    @dp.callback_query(F.data.startswith("depositreview:view:"))
+    async def admin_deposit_detail(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        try:
+            request_id = int(callback.data.rsplit(":", 1)[-1])
+        except (ValueError, AttributeError):
+            await callback.answer("Solicitud no válida.", show_alert=True)
+            return
+        requests = await db.list_deposit_requests(status="pending_review", limit=100)
+        item = next((row for row in requests if int(row["id"]) == request_id), None)
+        if not item:
+            await callback.answer("La solicitud ya fue revisada o no existe.", show_alert=True)
+            return
+        username = f"@{item['username']}" if item.get("username") else "Sin username"
+        amount = f"{int(item['amount_minor']) // 100}.{int(item['amount_minor']) % 100:02d}"
+        detail = (
+            f"💵 SOLICITUD #{request_id}\n\n"
+            f"Usuario: {item.get('display_name') or item.get('first_name') or item['user_id']}\n"
+            f"ID Telegram: {item['user_id']} · {username}\n"
+            f"Método: {item.get('method_name') or 'No disponible'}\n"
+            f"Importe declarado: {amount} {item['currency']}\n"
+            f"Referencia: {item.get('reference') or 'No indicada'}\n"
+            f"Fecha: {item.get('created_at') or 'No disponible'}\n\n"
+            "Comprueba la entrada directamente en la cuenta receptora. "
+            "La referencia o una captura no sustituyen la verificación bancaria. "
+            "Esta acción no acredita créditos."
+        )
+        await edit_message_if_changed(
+            callback.message, detail,
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="✅ Marcar como verificado", callback_data=f"depositreview:set:{request_id}:verified")],
+                [InlineKeyboardButton(text="❌ Rechazar solicitud", callback_data=f"depositreview:set:{request_id}:rejected")],
+                [InlineKeyboardButton(text="⬅️ Volver", callback_data="depositreview:list")],
+            ]),
+        )
+        await callback.answer()
+
+    @dp.callback_query(F.data == "depositreview:list")
+    async def admin_deposit_list_callback(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        requests = await db.list_deposit_requests(status="pending_review", limit=30)
+        if not requests:
+            await edit_message_if_changed(callback.message, "No hay solicitudes de depósito pendientes.")
+        else:
+            rows = [[InlineKeyboardButton(
+                text=f"#{item['id']} · {item.get('display_name') or item.get('first_name') or item['user_id']} · "
+                     f"{int(item['amount_minor']) // 100}.{int(item['amount_minor']) % 100:02d} {item['currency']}",
+                callback_data=f"depositreview:view:{item['id']}",
+            )] for item in requests]
+            await edit_message_if_changed(
+                callback.message, "💵 SOLICITUDES PENDIENTES",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+            )
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("depositreview:set:"))
+    async def admin_deposit_review(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        try:
+            _, _, raw_id, status = callback.data.split(":")
+            request_id = int(raw_id)
+        except (ValueError, AttributeError):
+            await callback.answer("Solicitud no válida.", show_alert=True)
+            return
+        if status not in {"verified", "rejected"}:
+            await callback.answer("Acción no válida.", show_alert=True)
+            return
+        changed = await db.review_deposit_request(request_id, status, callback.from_user.id)
+        if not changed:
+            await callback.answer("La solicitud ya fue revisada o no existe.", show_alert=True)
+            return
+        label = "marcada como verificada" if status == "verified" else "rechazada"
+        await edit_message_if_changed(
+            callback.message,
+            f"Solicitud #{request_id} {label}.\n"
+            "No se modificó ningún saldo ni se acreditaron créditos. "
+            "La revisión contable y la billetera multimoneda son una fase separada.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="📥 Ver pendientes", callback_data="depositreview:list")]
+            ]),
+        )
+        await callback.answer("Revisión guardada.")
 
     logger.info("Bot administrativo iniciado.")
     try:

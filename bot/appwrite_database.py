@@ -18,6 +18,7 @@ from appwrite.query import Query
 
 from bot.appwrite_store import AppwriteStore
 from bot.betting_time import is_betting_time_open
+from bot.payment_security import encrypt_payment_details, decrypt_payment_details
 
 
 TABLES = (
@@ -690,20 +691,21 @@ class AppwriteDatabase:
     async def create_payment_method(self, name: str, kind: str, currency: str, instructions: str, recipient_label: str, recipient_details: str, admin_id: int) -> int:
         currency = currency.upper()
         if currency not in {"USD", "DOP", "CUP"}: raise ValueError("Moneda no permitida.")
-        if kind not in {"transferencia", "tarjeta", "billetera", "otro"}: raise ValueError("Tipo de método no permitido.")
+        if kind not in {"transferencia", "tarjeta", "billetera", "zelle", "otro"}: raise ValueError("Tipo de método no permitido.")
         sensitive_text = " ".join((instructions, recipient_label, recipient_details))
         if re.search(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)", sensitive_text):
             raise ValueError("No almacenes números completos de tarjetas. Usa un proveedor de pagos autorizado o instrucciones sin datos de tarjeta.")
         async with self._transaction() as tx:
             ident = await self._next_id("payment_methods", tx)
-            await self._insert("payment_methods", {"id": ident, "name": name.strip(), "kind": kind, "currency": currency, "instructions": instructions.strip(), "recipient_label": recipient_label.strip(), "recipient_details": recipient_details.strip(), "is_active": True, "created_by": admin_id, "created_at": _now()}, tx)
+            await self._insert("payment_methods", {"id": ident, "name": name.strip(), "kind": kind, "currency": currency, "instructions": instructions.strip(), "recipient_label": recipient_label.strip(), "recipient_details": protected_details, "is_active": True, "created_by": admin_id, "created_at": _now()}, tx)
             await self._audit(admin_id, "create_payment_method", ident, f"{name.strip()} [{currency}]", tx)
         return ident
 
     async def list_payment_methods(self, active_only: bool = False) -> list[Any]:
         rows = await self._rows("payment_methods")
         if active_only: rows = [row for row in rows if row.get("is_active")]
-        return sorted(rows, key=lambda row: int(row["id"]), reverse=True)
+        rows = sorted(rows, key=lambda row: int(row["id"]), reverse=True)
+        return [{**row, "recipient_details": decrypt_payment_details(row.get("recipient_details", ""))} for row in rows]
 
     async def set_payment_method_active(self, method_id: int, active: bool, admin_id: int) -> bool:
         async with self._transaction() as tx:

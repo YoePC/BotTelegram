@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+from decimal import Decimal, InvalidOperation
 
 from aiogram import Bot, Dispatcher, BaseMiddleware
 from aiogram.filters import Command
@@ -49,6 +50,7 @@ PUBLIC_MENU_BUTTONS = frozenset({
     "📊 Clasificación",
     "🏅 Ranking general",
     "💰 Mi saldo",
+    "💳 Comprar créditos",
     "🎟 Mis apuestas",
     "📜 Historial de apuestas",
     "ℹ️ Ayuda",
@@ -266,7 +268,8 @@ def main_keyboard() -> ReplyKeyboardMarkup:
             [KeyboardButton(text="📺 Transmisiones"), KeyboardButton(text="🏁 Resultados")],
             [KeyboardButton(text="🐓 Mis Gallos"), KeyboardButton(text="👤 Mi perfil")],
             [KeyboardButton(text="📊 Clasificación"), KeyboardButton(text="🏅 Ranking general")],
-            [KeyboardButton(text="💰 Mi saldo"), KeyboardButton(text="🎟 Mis apuestas")],
+            [KeyboardButton(text="💰 Mi saldo"), KeyboardButton(text="💳 Comprar créditos")],
+            [KeyboardButton(text="🎟 Mis apuestas")],
             [KeyboardButton(text="📜 Historial de apuestas")],
             [KeyboardButton(text="ℹ️ Ayuda")],
         ],
@@ -313,7 +316,7 @@ async def run_user_bot(settings, db) -> None:
     dp.message.outer_middleware(BannedUserGuard(db))
     dp.callback_query.outer_middleware(BannedUserGuard(db))
     pending_display_names: set[int] = set()
-
+    deposit_drafts: dict[int, dict[str, object]] = {}\n
     async def register(message: Message) -> None:
         if message.from_user:
             await db.register_user(
@@ -483,6 +486,145 @@ async def run_user_bot(settings, db) -> None:
         if message.from_user:
             await register(message)
             await message.answer(f"Tu ID numérico de Telegram es: {message.from_user.id}")
+
+    async def show_deposit_currencies(message: Message) -> None:
+        if not message.from_user:
+            return
+        await register(message)
+        methods = await db.list_payment_methods(active_only=True)
+        currencies = sorted({str(item["currency"]) for item in methods})
+        if not currencies:
+            await message.answer("Todavía no hay métodos de pago disponibles. Inténtalo más tarde.")
+            return
+        rows = [[InlineKeyboardButton(
+            text=currency, callback_data=f"depositcurrency:{currency}"
+        )] for currency in currencies]
+        await message.answer(
+            "💳 COMPRAR CRÉDITOS\n\nSelecciona la moneda en la que realizarás el pago:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        )
+
+    @dp.message(F.text == "💳 Comprar créditos")
+    @dp.message(Command("comprar_creditos"))
+    async def buy_credits_start(message: Message) -> None:
+        await show_deposit_currencies(message)
+
+    @dp.callback_query(F.data.startswith("depositcurrency:"))
+    async def deposit_choose_currency(callback: CallbackQuery) -> None:
+        if not callback.from_user or not callback.message:
+            await callback.answer()
+            return
+        currency = callback.data.rsplit(":", 1)[-1]
+        if currency not in {"USD", "DOP", "CUP"}:
+            await callback.answer("Moneda no válida.", show_alert=True)
+            return
+        methods = await db.list_payment_methods(active_only=True)
+        available = [item for item in methods if item["currency"] == currency]
+        if not available:
+            await callback.answer("No hay métodos activos para esa moneda.", show_alert=True)
+            return
+        rows = [[InlineKeyboardButton(
+            text=f"{item['name'][:45]} · {item['kind']}",
+            callback_data=f"depositmethod:{item['id']}",
+        )] for item in available]
+        await callback.message.answer(
+            f"Métodos disponibles en {currency}. Selecciona uno:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        )
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("depositmethod:"))
+    async def deposit_choose_method(callback: CallbackQuery) -> None:
+        if not callback.from_user or not callback.message:
+            await callback.answer()
+            return
+        method_id = parse_positive_callback_int(callback.data.split(":", 1)[1])
+        if method_id is None:
+            await callback.answer("Método no válido.", show_alert=True)
+            return
+        methods = await db.list_payment_methods(active_only=True)
+        method = next((item for item in methods if int(item["id"]) == method_id), None)
+        if not method:
+            await callback.answer("Este método ya no está disponible.", show_alert=True)
+            return
+        deposit_drafts[callback.from_user.id] = {
+            "method_id": method_id, "currency": method["currency"], "step": "amount",
+        }
+        await callback.message.answer(
+            f"💳 {method['name']} · {method['currency']}\n"
+            f"Titular: {method['recipient_label'] or 'No indicado'}\n"
+            f"Datos del destinatario: {method['recipient_details'] or 'No indicados'}\n"
+            f"Instrucciones: {method['instructions']}\n\n"
+            "Escribe el importe que enviaste (máximo 2 decimales). "
+            "Ejemplo: 25.00.\n"
+            "No envíes PIN, CVV, contraseñas ni códigos de seguridad.\n"
+            "Escribe /cancelar para abandonar."
+        )
+        await callback.answer()
+
+    @dp.message(Command("cancelar"))
+    async def cancel_deposit_flow(message: Message) -> None:
+        if message.from_user and deposit_drafts.pop(message.from_user.id, None):
+            await message.answer("Solicitud de depósito cancelada.")
+        else:
+            await message.answer("No tienes una solicitud de depósito en curso.")
+
+    @dp.message(F.text, lambda message: bool(message.from_user and message.from_user.id in deposit_drafts))
+    async def receive_deposit_details(message: Message) -> None:
+        if not message.from_user or not message.text:
+            return
+        user_id = message.from_user.id
+        draft = deposit_drafts.get(user_id)
+        if not draft:
+            return
+        value = message.text.strip()
+        if value == "/cancelar":
+            deposit_drafts.pop(user_id, None)
+            await message.answer("Solicitud de depósito cancelada.")
+            return
+        if draft.get("step") == "amount":
+            if not re.fullmatch(r"\d{1,9}(?:[.,]\d{1,2})?", value):
+                await message.answer("Importe no válido. Usa números y hasta 2 decimales, por ejemplo 25.00.")
+                return
+            try:
+                amount = Decimal(value.replace(",", "."))
+                amount_minor = int(amount * 100)
+            except (InvalidOperation, ValueError):
+                await message.answer("No pude interpretar ese importe. Inténtalo otra vez.")
+                return
+            if amount_minor <= 0:
+                await message.answer("El importe debe ser mayor que cero.")
+                return
+            draft["amount_minor"] = amount_minor
+            draft["step"] = "reference"
+            await message.answer(
+                "Ahora escribe la referencia o número de operación de la transferencia. "
+                "Debe coincidir con la operación real."
+            )
+            return
+        if draft.get("step") == "reference":
+            if not value or len(value) > 160:
+                await message.answer("La referencia es obligatoria y no puede superar 160 caracteres.")
+                return
+            try:
+                request_id = await db.create_deposit_request(
+                    user_id, int(draft["method_id"]), str(draft["currency"]),
+                    int(draft["amount_minor"]), value,
+                )
+            except (ValueError, TypeError) as exc:
+                deposit_drafts.pop(user_id, None)
+                await message.answer(f"No se pudo registrar la solicitud: {exc}")
+                return
+            deposit_drafts.pop(user_id, None)
+            await message.answer(
+                f"✅ Solicitud #{request_id} registrada.\n"
+                f"Importe declarado: {int(draft['amount_minor']) // 100}."
+                f"{int(draft['amount_minor']) % 100:02d} {draft['currency']}\n"
+                "Estado: pendiente de revisión.\n\n"
+                "Enviar una solicitud no confirma que el dinero haya llegado. "
+                "Un administrador comprobará la operación por separado. "
+                "No se han acreditado créditos."
+            )
 
     @dp.message(F.text == "💰 Mi saldo")
     @dp.message(Command("saldo"))

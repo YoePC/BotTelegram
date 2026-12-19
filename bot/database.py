@@ -31,6 +31,7 @@ class Database:
                     username TEXT,
                     first_name TEXT NOT NULL DEFAULT '',
                     display_name TEXT,
+                    is_banned INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
 
@@ -146,6 +147,8 @@ class Database:
             user_column_names = {row["name"] for row in await user_columns.fetchall()}
             if "display_name" not in user_column_names:
                 await db.execute("ALTER TABLE users ADD COLUMN display_name TEXT")
+            if "is_banned" not in user_column_names:
+                await db.execute("ALTER TABLE users ADD COLUMN is_banned INTEGER NOT NULL DEFAULT 0")
 
             columns = await db.execute("PRAGMA table_info(matches)")
             column_names = {row["name"] for row in await columns.fetchall()}
@@ -486,6 +489,38 @@ class Database:
             cursor = await db.execute(
                 "UPDATE users SET display_name = ? WHERE telegram_id = ?",
                 (display_name, telegram_id),
+            )
+            await db.commit()
+            return cursor.rowcount > 0
+
+    async def list_users(self, limit: int = 10, offset: int = 0, banned_only: bool | None = None) -> list[Any]:
+        query = "SELECT * FROM users"
+        params: list[Any] = []
+        if banned_only is not None:
+            query += " WHERE is_banned = ?"
+            params.append(1 if banned_only else 0)
+        query += " ORDER BY created_at DESC, telegram_id DESC LIMIT ? OFFSET ?"
+        params.extend([max(1, min(limit, 50)), max(0, offset)])
+        async with self.connect() as db:
+            cursor = await db.execute(query, params)
+            return await cursor.fetchall()
+
+    async def count_users(self, banned_only: bool | None = None) -> int:
+        query = "SELECT COUNT(*) FROM users"
+        params: tuple[Any, ...] = ()
+        if banned_only is not None:
+            query += " WHERE is_banned = ?"
+            params = (1 if banned_only else 0,)
+        async with self.connect() as db:
+            cursor = await db.execute(query, params)
+            row = await cursor.fetchone()
+            return int(row[0])
+
+    async def set_user_banned(self, telegram_id: int, banned: bool) -> bool:
+        async with self.connect() as db:
+            cursor = await db.execute(
+                "UPDATE users SET is_banned = ? WHERE telegram_id = ?",
+                (1 if banned else 0, telegram_id),
             )
             await db.commit()
             return cursor.rowcount > 0

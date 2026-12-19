@@ -154,14 +154,17 @@ def build_open_bets_keyboard(items: list[dict]) -> InlineKeyboardMarkup | None:
 
 
 def format_open_bets_message(match: dict, offers: list[dict]) -> str:
-    """Presenta el mercado del Tope de forma clara y ordenada."""
+    """Presenta el mercado usando los nombres reales de los gallos."""
     title = str(match["title"] or "Tope").strip()
+    participants = re.split(r"\\s+vs\\.?\\s+", title, maxsplit=1, flags=re.IGNORECASE)
+    first_gallo = participants[0].strip() if participants else "Gallo A"
+    second_gallo = participants[1].strip() if len(participants) > 1 else "Gallo B"
     lines = [
         "🎯 MERCADO DE APUESTAS",
         f"🐓 {title}",
         "━━━━━━━━━━━━━━━━━━",
-        "🅰️ Gallo A  ·  Primer gallo",
-        "🅱️ Gallo B  ·  Segundo gallo",
+        f"🅰️ {first_gallo}",
+        f"🅱️ {second_gallo}",
         "━━━━━━━━━━━━━━━━━━",
         "",
     ]
@@ -180,10 +183,11 @@ def format_open_bets_message(match: dict, offers: list[dict]) -> str:
             f"@{item['username']}" if item["username"] else f"Usuario {item['user_id']}"
         )
         side = str(item["robot_side"]).upper()
+        selected_gallo = first_gallo if side == "A" else second_gallo
         lines.extend([
             f"┌ 🧾 OFERTA #{item['id']}",
             f"│ 👤 {owner}",
-            f"│ 🎯 Eligió: Gallo {side}",
+            f"│ 🎯 Eligió: {selected_gallo}",
             f"│ 💰 Apuesta: {item['amount']} puntos",
             "└──────────────────",
         ])

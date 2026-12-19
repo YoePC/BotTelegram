@@ -362,6 +362,7 @@ class AppwriteDatabase:
                     "telegram_id": telegram_id,
                     "username": username,
                     "first_name": first_name,
+                    "is_banned": False,
                     "created_at": _now(),
                 })
 

@@ -44,7 +44,7 @@ class PublicHelpTests(unittest.TestCase):
 
     def test_competition_keyboard_offers_bets_only_for_scheduled_matches(self):
         keyboard = build_competition_matches_keyboard([
-            {"id": 10, "title": "Gallo A vs Gallo B", "status": "scheduled"},
+            {"id": 10, "title": "Gallo A vs Gallo B", "status": "scheduled", "scheduled_at": "2030-01-01 19:00"},
             {"id": 11, "title": "Gallo C vs Gallo D", "status": "live"},
             {"id": 12, "title": "Gallo E vs Gallo F", "status": "finished"},
         ], 3, "registration")

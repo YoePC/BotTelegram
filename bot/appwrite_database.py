@@ -17,6 +17,7 @@ from appwrite.exception import AppwriteException
 from appwrite.query import Query
 
 from bot.appwrite_store import AppwriteStore
+from bot.betting_time import is_betting_time_open
 
 
 TABLES = (
@@ -519,7 +520,7 @@ class AppwriteDatabase:
         async with self._transaction() as tx:
             match = await self._one("matches", "id", match_id, tx)
             if not match: return {"status": "match_not_found"}
-            if match.get("status") != "scheduled": return {"status": "betting_closed"}
+            if match.get("status") != "scheduled" or not is_betting_time_open(match.get("scheduled_at")): return {"status": "betting_closed"}
             competition_status = None
             if match.get("competition_id") is not None:
                 competition = await self._one("competitions", "id", match["competition_id"], tx)
@@ -555,6 +556,7 @@ class AppwriteDatabase:
             "id": match.get("id"),
             "title": match.get("title"),
             "status": match.get("status"),
+            "scheduled_at": match.get("scheduled_at"),
             "competition_status": competition_status,
         }
 

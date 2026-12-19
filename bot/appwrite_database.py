@@ -520,6 +520,12 @@ class AppwriteDatabase:
             match = await self._one("matches", "id", match_id, tx)
             if not match: return {"status": "match_not_found"}
             if match.get("status") != "scheduled": return {"status": "betting_closed"}
+            competition_status = None
+            if match.get("competition_id") is not None:
+                competition = await self._one("competitions", "id", match["competition_id"], tx)
+                if not competition: return {"status": "betting_closed"}
+                competition_status = competition.get("status")
+                if competition_status != "registration": return {"status": "betting_closed"}
             if len(re.split(r"\s+vs\.?\s+", match.get("title", ""), maxsplit=1, flags=re.I)) != 2: return {"status": "invalid_match_title"}
             existing = await self._query_rows("bets", {"match_id": match_id}, tx)
             if any(b.get("user_id") == user_id for b in existing): return {"status": "already_bet"}
@@ -539,7 +545,18 @@ class AppwriteDatabase:
 
     async def get_match_for_betting(self, match_id: int) -> Any:
         match = await self._one("matches", "id", match_id)
-        return {k: match.get(k) for k in ("id", "title", "status")} if match else None
+        if not match:
+            return None
+        competition_status = None
+        if match.get("competition_id") is not None:
+            competition = await self._one("competitions", "id", match["competition_id"])
+            competition_status = competition.get("status") if competition else "missing"
+        return {
+            "id": match.get("id"),
+            "title": match.get("title"),
+            "status": match.get("status"),
+            "competition_status": competition_status,
+        }
 
     async def get_bet_market(self, match_id: int) -> list[dict[str, Any]]:
         groups: dict[tuple[str, int], int] = {}

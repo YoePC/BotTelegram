@@ -157,6 +157,29 @@ class AppwriteDatabaseTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_filtered_queries_are_sent_to_appwrite(self):
+        async def run():
+            self.store.tables["robots"]["1"] = {
+                "id": 1, "name": "Gallo Uno", "description": "",
+                "owner_telegram_id": 101, "created_at": "2026-01-01",
+            }
+            captured = []
+            original_list = self.store.list_rows
+
+            async def capture(table_id, **kwargs):
+                captured.append((table_id, kwargs.get("queries")))
+                return await original_list(table_id, **kwargs)
+
+            self.store.list_rows = capture
+            rows = await self.db.list_user_robots(101)
+            self.assertEqual([row["id"] for row in rows], [1])
+            self.assertEqual(len(captured), 1)
+            self.assertEqual(captured[0][0], "robots")
+            self.assertTrue(captured[0][1])
+            self.assertIn("owner_telegram_id", captured[0][1][0])
+
+        asyncio.run(run())
+
     def test_get_by_primary_key_uses_direct_row_lookup(self):
         async def run():
             self.store.tables["users"]["101"] = {

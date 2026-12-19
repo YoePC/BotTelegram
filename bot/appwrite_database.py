@@ -228,7 +228,7 @@ class AppwriteDatabase:
         if not robot:
             return None
         owner = await self._one("users", "telegram_id", robot["owner_telegram_id"]) or {}
-        robot = {**robot, "first_name": owner.get("first_name"), "username": owner.get("username")}
+        robot = {**robot, "first_name": owner.get("first_name"), "display_name": owner.get("display_name"), "username": owner.get("username")}
         comps = {r["id"]: r.get("name") for r in await self._rows("competitions")}
         results = {r["match_id"]: r for r in await self._rows("results")}
         matches = [m for m in await self._rows("matches") if m.get("status") == "finished" and m.get("id") in results]

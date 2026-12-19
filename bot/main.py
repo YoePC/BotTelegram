@@ -145,7 +145,7 @@ def build_user_bets_keyboard(items: list[dict]) -> InlineKeyboardMarkup | None:
         if item["status"] != "waiting":
             continue
         match_label = f"Tope #{item['match_id']}"
-        title = str(item.get("title") or "").strip()
+        title = str(item["title"] or "").strip()
         if title:
             match_label += f" — {title}"
         # Telegram limita el texto del botón; el callback conserva el ID exacto

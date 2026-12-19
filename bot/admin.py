@@ -368,7 +368,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
     
     @dp.callback_query(F.data == "admincreatecancel")
     async def admin_create_match_cancel(callback: CallbackQuery) -> None:
-        if not callback.from_user or callback.from_user.id not in settings.admin_ids:
+        if not is_admin_callback(callback):
             await callback.answer("No autorizado.", show_alert=True)
             return
         admin_match_drafts.pop(callback.from_user.id, None)
@@ -390,7 +390,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
     async def admin_create_match_steps(message: Message) -> None:
         if not is_admin(message) or not message.from_user or message.from_user.id not in admin_match_drafts:
             return
-        if message.from_user.id not in settings.admin_ids:
+        if not is_admin(message):
             admin_match_drafts.pop(message.from_user.id, None)
             return
         draft = admin_match_drafts[message.from_user.id]
@@ -449,7 +449,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
     
     @dp.callback_query(F.data.startswith("adminmatchcomp:"))
     async def admin_finish_match_creation(callback: CallbackQuery) -> None:
-        if not callback.from_user or callback.from_user.id not in settings.admin_ids:
+        if not is_admin_callback(callback):
             await callback.answer("No autorizado.", show_alert=True)
             return
         draft = admin_match_drafts.get(callback.from_user.id)

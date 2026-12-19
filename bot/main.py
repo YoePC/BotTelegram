@@ -129,7 +129,7 @@ def build_competition_matches_keyboard(
                 callback_data=f"betmatch:{item['id']}",
             )])
             rows.append([InlineKeyboardButton(
-                text=f"📋 Ver apuestas — Tope #{item['id']}",
+                text=f"📋 Ver apuestas: {item['title'][:40]}",
                 callback_data=f"betmarket:{item['id']}",
             )])
     rows.append([
@@ -999,7 +999,7 @@ async def run_user_bot(settings, db) -> None:
                 callback_data=f"betmatch:{item['id']}",
             )])
             keyboard_rows.append([InlineKeyboardButton(
-                text=f"📋 Ver apuestas — Tope #{item['id']}",
+                text=f"📋 Ver apuestas: {item['title'][:40]}",
                 callback_data=f"betmarket:{item['id']}",
             )])
         keyboard = InlineKeyboardMarkup(inline_keyboard=keyboard_rows)

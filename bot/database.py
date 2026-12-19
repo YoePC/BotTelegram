@@ -1019,7 +1019,7 @@ class Database:
                 SELECT b.*, m.title, m.status AS match_status
                 FROM bets b JOIN matches m ON m.id = b.match_id
                 WHERE b.user_id = ?
-                  AND b.status NOT IN ('cancelled', 'canceled', 'refunded')
+                  AND b.status NOT IN ('cancelled', 'canceled')
                 ORDER BY b.id DESC LIMIT ?
                 """,
                 (user_id, limit),

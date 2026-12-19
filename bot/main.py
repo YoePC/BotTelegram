@@ -38,6 +38,26 @@ def contains_emoji(value: str) -> bool:
     return bool(EMOJI_PATTERN.search(value))
 
 
+PUBLIC_MENU_BUTTONS = frozenset({
+    "🏆 Competencias",
+    "🐓 Topes",
+    "📺 Transmisiones",
+    "🏁 Resultados",
+    "🐓 Mis Gallos",
+    "👤 Mi perfil",
+    "📊 Clasificación",
+    "🏅 Ranking general",
+    "💰 Mi saldo",
+    "🎟 Mis apuestas",
+    "ℹ️ Ayuda",
+})
+
+
+def is_public_menu_button(value: str) -> bool:
+    """Reconoce el texto exacto enviado por los botones del menú público."""
+    return value in PUBLIC_MENU_BUTTONS
+
+
 def parse_positive_callback_int(raw: str, maximum: int = 2_147_483_647) -> int | None:
     """Valida enteros positivos recibidos en callback_data de Telegram."""
     if not raw.isascii() or not raw.isdecimal():
@@ -56,7 +76,11 @@ class PublicInputGuard(BaseMiddleware):
                 "No envíes stickers, fotos, videos ni archivos."
             )
             return None
-        if contains_emoji(event.text or ""):
+        text = event.text or ""
+        # Los botones ReplyKeyboard envían su etiqueta como un mensaje de texto.
+        # Se permiten únicamente las etiquetas exactas del menú; otros textos
+        # escritos por el usuario siguen sujetos al bloqueo de emojis.
+        if contains_emoji(text) and not is_public_menu_button(text):
             await event.answer("⛔ No se permiten emojis. Envía el texto sin símbolos emoji.")
             return None
         return await handler(event, data)

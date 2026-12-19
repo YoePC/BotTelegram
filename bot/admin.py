@@ -2,6 +2,7 @@ import logging
 import re
 
 from aiogram import Bot, Dispatcher, F
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMarkup, KeyboardButton
 
@@ -160,7 +161,13 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if isinstance(target, Message):
             await target.answer(text, reply_markup=markup)
         else:
-            await target.message.edit_text(text, reply_markup=markup)
+            try:
+                await target.message.edit_text(text, reply_markup=markup)
+            except TelegramBadRequest as exc:
+                # Telegram devuelve este error cuando el filtro seleccionado
+                # ya está visible y el contenido/teclado no cambia.
+                if "message is not modified" not in str(exc).lower():
+                    raise
             if answer_callback:
                 await target.answer()
 

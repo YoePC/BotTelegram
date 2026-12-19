@@ -145,7 +145,7 @@ def build_open_bets_keyboard(items: list[dict]) -> InlineKeyboardMarkup | None:
     """Un botón independiente para aceptar cada apuesta publicada."""
     rows = []
     for item in items:
-        owner = item.get("first_name") or (f"@{item['username']}" if item.get("username") else f"Usuario {item['user_id']}")
+        owner = item["first_name"] or (f"@{item['username']}" if item["username"] else f"Usuario {item['user_id']}")
         rows.append([InlineKeyboardButton(
             text=f"⚔️ Ir en contra — {str(owner)[:16]} | {item['amount']} pts",
             callback_data=f"betaccept:{item['id']}",
@@ -539,7 +539,7 @@ async def run_user_bot(settings, db) -> None:
             lines.append("Todavía no hay apuestas esperando rival.")
         else:
             for item in offers:
-                owner = item.get("first_name") or (f"@{item['username']}" if item.get("username") else f"Usuario {item['user_id']}")
+                owner = item["first_name"] or (f"@{item['username']}" if item["username"] else f"Usuario {item['user_id']}")
                 lines.append(f"#{item['id']} — {owner}: Gallo {item['robot_side']} | {item['amount']} puntos")
             lines.append("Pulsa «Ir en contra» para aceptar una apuesta concreta.")
         lines.append(f"Para crear tu apuesta: /apostar {match_id} | A/B | PUNTOS")
@@ -605,7 +605,7 @@ async def run_user_bot(settings, db) -> None:
         lines = [f"🎯 APUESTAS DISPONIBLES — Tope #{match_id}", match["title"],
                  "A = primer Gallo | B = segundo Gallo", ""]
         for item in offers:
-            owner = item.get("first_name") or (f"@{item['username']}" if item.get("username") else f"Usuario {item['user_id']}")
+            owner = item["first_name"] or (f"@{item['username']}" if item["username"] else f"Usuario {item['user_id']}")
             lines.append(f"#{item['id']} — {owner}: Gallo {item['robot_side']} | {item['amount']} puntos")
         if not offers:
             lines.append("Todavía no hay apuestas esperando rival.")

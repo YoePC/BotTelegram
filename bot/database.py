@@ -4,6 +4,8 @@ from contextlib import asynccontextmanager
 
 import aiosqlite
 
+from bot.betting_time import is_betting_time_open
+
 
 class Database:
     def __init__(self, path: Path):
@@ -810,7 +812,7 @@ class Database:
             await db.execute("BEGIN IMMEDIATE")
             cursor = await db.execute(
                 """
-                SELECT m.title, m.status, c.status AS competition_status
+                SELECT m.title, m.status, m.scheduled_at, c.status AS competition_status
                 FROM matches AS m
                 LEFT JOIN competitions AS c ON c.id = m.competition_id
                 WHERE m.id = ?
@@ -823,6 +825,7 @@ class Database:
                 return {"status": "match_not_found"}
             if (
                 match["status"] != "scheduled"
+                or not is_betting_time_open(match["scheduled_at"])
                 or match["competition_status"] not in (None, "registration")
             ):
                 await db.rollback()
@@ -904,7 +907,7 @@ class Database:
         async with self.connect() as db:
             cursor = await db.execute(
                 """
-                SELECT m.id, m.title, m.status, c.status AS competition_status
+                SELECT m.id, m.title, m.status, m.scheduled_at, c.status AS competition_status
                 FROM matches AS m
                 LEFT JOIN competitions AS c ON c.id = m.competition_id
                 WHERE m.id = ?

@@ -11,6 +11,7 @@ from bot.config import load_settings
 from bot.database import Database
 from bot.appwrite_database import AppwriteDatabase
 from bot.appwrite_client import create_appwrite_store
+from bot.betting_time import is_betting_time_open
 
 logging.basicConfig(
     level=logging.INFO,
@@ -124,7 +125,9 @@ def build_competition_matches_keyboard(
                 text=f"🎯 Apostar: {item['title']}",
                 callback_data=f"betmatch:{item['id']}",
             )]
-            for item in items if item["status"] == "scheduled"
+            for item in items
+            if item["status"] == "scheduled"
+            and is_betting_time_open(item.get("scheduled_at"))
         ]
     rows.append([
         InlineKeyboardButton(

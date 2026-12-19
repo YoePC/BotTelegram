@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 import aiosqlite
 
 from bot.betting_time import is_betting_time_open
+from bot.payment_security import encrypt_payment_details, decrypt_payment_details
 
 
 class Database:
@@ -1102,13 +1103,13 @@ class Database:
     async def create_payment_method(self, name: str, kind: str, currency: str, instructions: str, recipient_label: str, recipient_details: str, admin_id: int) -> int:
         currency = currency.upper()
         if currency not in {"USD", "DOP", "CUP"}: raise ValueError("Moneda no permitida.")
-        if kind not in {"transferencia", "tarjeta", "billetera", "otro"}: raise ValueError("Tipo de método no permitido.")
+        if kind not in {"transferencia", "tarjeta", "billetera", "zelle", "otro"}: raise ValueError("Tipo de método no permitido.")
         sensitive_text = " ".join((instructions, recipient_label, recipient_details))
         if re.search(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)", sensitive_text):
             raise ValueError("No almacenes números completos de tarjetas. Usa un proveedor de pagos autorizado o instrucciones sin datos de tarjeta.")
         async with self.connect() as db:
             cursor = await db.execute("INSERT INTO payment_methods (name, kind, currency, instructions, recipient_label, recipient_details, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (name.strip(), kind, currency, instructions.strip(), recipient_label.strip(), recipient_details.strip(), admin_id))
+                (name.strip(), kind, currency, instructions.strip(), recipient_label.strip(), protected_details, admin_id))
             ident = int(cursor.lastrowid)
             await db.execute("INSERT INTO audit_logs (admin_id, action, target_id, details) VALUES (?, ?, ?, ?)", (admin_id, "create_payment_method", ident, f"{name.strip()} [{currency}]"))
             await db.commit()
@@ -1118,7 +1119,8 @@ class Database:
         async with self.connect() as db:
             query = "SELECT * FROM payment_methods" + (" WHERE is_active = 1" if active_only else "")
             cursor = await db.execute(query + " ORDER BY id DESC")
-            return await cursor.fetchall()
+            rows = await cursor.fetchall()
+            return [dict(row) | {"recipient_details": decrypt_payment_details(row["recipient_details"])} for row in rows]
 
     async def set_payment_method_active(self, method_id: int, active: bool, admin_id: int) -> bool:
         async with self.connect() as db:

@@ -29,7 +29,7 @@ TABLES = (
 # Columnas de negocio válidas. Appwrite también devuelve metadatos de fila
 # (por ejemplo, "id" y "sequence") que nunca deben reenviarse como columnas.
 TABLE_COLUMNS = {
-    "users": {"telegram_id", "username", "first_name", "display_name", "created_at"},
+    "users": {"telegram_id", "username", "first_name", "display_name", "is_banned", "created_at"},
     "matches": {"id", "title", "game", "scheduled_at", "status", "created_by", "created_at", "competition_id"},
     "streams": {"id", "match_id", "platform", "url", "created_by", "created_at"},
     "results": {"id", "match_id", "winner", "details", "published_by", "created_at"},
@@ -382,6 +382,27 @@ class AppwriteDatabase:
             if not user:
                 return False
             await self._update("users", user, {"display_name": display_name})
+            return True
+
+    async def list_users(self, limit: int = 10, offset: int = 0, banned_only: bool | None = None) -> list[dict[str, Any]]:
+        users = await self._rows("users")
+        if banned_only is not None:
+            users = [user for user in users if bool(user.get("is_banned", False)) is banned_only]
+        users.sort(key=lambda user: (user.get("created_at") or "", int(user["telegram_id"])), reverse=True)
+        return users[max(0, offset):max(0, offset) + max(1, min(limit, 50))]
+
+    async def count_users(self, banned_only: bool | None = None) -> int:
+        users = await self._rows("users")
+        if banned_only is not None:
+            users = [user for user in users if bool(user.get("is_banned", False)) is banned_only]
+        return len(users)
+
+    async def set_user_banned(self, telegram_id: int, banned: bool) -> bool:
+        async with self._write_lock:
+            user = await self._one("users", "telegram_id", telegram_id)
+            if not user:
+                return False
+            await self._update("users", user, {"is_banned": banned})
             return True
 
     async def create_match(self, title: str, game: str, scheduled_at: str, admin_id: int, competition_id: int | None = None) -> int | str:

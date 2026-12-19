@@ -60,7 +60,7 @@ class PublicHelpTests(unittest.TestCase):
 
     def test_competition_in_progress_does_not_offer_bet_buttons(self):
         keyboard = build_competition_matches_keyboard([
-            {"id": 20, "title": "Gallo A vs Gallo B", "status": "scheduled"},
+            {"id": 20, "title": "Gallo A vs Gallo B", "status": "scheduled", "scheduled_at": "2030-01-01 19:00"},
         ], 7, "active")
         callbacks = [
             button.callback_data

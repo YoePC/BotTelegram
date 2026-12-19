@@ -11,6 +11,13 @@ class PublicHelpTests(unittest.TestCase):
         self.assertNotIn("/inscribir_gallo", help_text)
         self.assertIn("bot privado de administración", help_text)
 
+    def test_client_input_guard_detects_emojis(self):
+        from bot.main import contains_emoji
+
+        self.assertTrue(contains_emoji("Hola 🐓"))
+        self.assertTrue(contains_emoji("🇨🇺"))
+        self.assertFalse(contains_emoji("Hola GalloFight 123"))
+
     def test_public_help_keeps_user_self_service_commands(self):
         help_text = build_help_text()
 

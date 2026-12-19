@@ -505,6 +505,26 @@ class Database:
             cursor = await db.execute(query, params)
             return await cursor.fetchall()
 
+    async def search_users(self, term: str, limit: int = 10) -> list[Any]:
+        value = term.strip()
+        if not value:
+            return []
+        pattern = f"%{value}%"
+        async with self.connect() as db:
+            cursor = await db.execute(
+                """
+                SELECT * FROM users
+                WHERE CAST(telegram_id AS TEXT) LIKE ?
+                   OR COALESCE(display_name, '') LIKE ?
+                   OR COALESCE(first_name, '') LIKE ?
+                   OR COALESCE(username, '') LIKE ?
+                ORDER BY created_at DESC, telegram_id DESC
+                LIMIT ?
+                """,
+                (pattern, pattern, pattern, pattern, max(1, min(limit, 25))),
+            )
+            return await cursor.fetchall()
+
     async def count_users(self, banned_only: bool | None = None) -> int:
         query = "SELECT COUNT(*) FROM users"
         params: tuple[Any, ...] = ()

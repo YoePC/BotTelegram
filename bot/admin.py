@@ -144,7 +144,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             state = "🚫 BANEADO" if is_banned else "🟢 Activo"
             lines.append(f"{display} · {state}\n{username} · ID: {user['telegram_id']}")
             rows.append([InlineKeyboardButton(
-                text=f"{'🚫' if bool(user['is_banned']) else '👤'} {str(display)[:25]} · {user['telegram_id']}",
+                text=f"{'🚫' if is_banned else '👤'} {str(display)[:25]} · {user['telegram_id']}",
                 callback_data=f"adminuser:{user['telegram_id']}",
             )])
         nav = []

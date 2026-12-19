@@ -543,7 +543,7 @@ async def run_user_bot(settings, db) -> None:
                 lines.append(f"#{item['id']} — {owner}: Gallo {item['robot_side']} | {item['amount']} puntos")
             lines.append("Pulsa «Ir en contra» para aceptar una apuesta concreta.")
         lines.append(f"Para crear tu apuesta: /apostar {match_id} | A/B | PUNTOS")
-        await message.answer("\\n".join(lines), reply_markup=build_open_bets_keyboard(offers))
+        await message.answer("\n".join(lines), reply_markup=build_open_bets_keyboard(offers))
 
     @dp.callback_query(F.data.startswith("betaccept:"))
     async def accept_open_bet(callback: CallbackQuery) -> None:
@@ -609,7 +609,7 @@ async def run_user_bot(settings, db) -> None:
             lines.append(f"#{item['id']} — {owner}: Gallo {item['robot_side']} | {item['amount']} puntos")
         if not offers:
             lines.append("Todavía no hay apuestas esperando rival.")
-        await callback.message.answer("\\n".join(lines), reply_markup=build_open_bets_keyboard(offers))
+        await callback.message.answer("\n".join(lines), reply_markup=build_open_bets_keyboard(offers))
         await callback.answer()
 
     @dp.message(Command("apostar"))

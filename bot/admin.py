@@ -316,7 +316,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
                 callback_data=f"adminuser:{user['telegram_id']}",
             )])
         rows.append([InlineKeyboardButton(text="👥 Ver todos", callback_data="adminusers:all:0")])
-        await message.answer("\\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        await message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
 
     @dp.message(F.text == "🏆 Competencias")
     async def admin_competitions_menu(message: Message) -> None:

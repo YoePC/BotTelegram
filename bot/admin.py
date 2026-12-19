@@ -292,6 +292,32 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         )
         await callback.answer("Usuario desbaneado.")
 
+    @dp.message(Command("buscar_usuario"))
+    async def admin_search_user(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ No autorizado.")
+            return
+        term = (message.text or "").partition(" ")[2].strip()
+        if not term:
+            await message.answer("Uso: /buscar_usuario ID, nombre o @usuario")
+            return
+        users = await db.search_users(term, limit=10)
+        if not users:
+            await message.answer("No encontré usuarios con ese dato.")
+            return
+        rows = []
+        lines = [f"🔎 RESULTADOS DE BÚSQUEDA: {term}", ""]
+        for user in users:
+            display = user_value(user, "display_name") or user_value(user, "first_name") or "Sin nombre"
+            state = "🚫 Baneado" if bool(user_value(user, "is_banned", False)) else "🟢 Activo"
+            lines.append(f"{display} · {state} · ID: {user['telegram_id']}")
+            rows.append([InlineKeyboardButton(
+                text=f"{str(display)[:25]} · {user['telegram_id']}",
+                callback_data=f"adminuser:{user['telegram_id']}",
+            )])
+        rows.append([InlineKeyboardButton(text="👥 Ver todos", callback_data="adminusers:all:0")])
+        await message.answer("\\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+
     @dp.message(F.text == "🏆 Competencias")
     async def admin_competitions_menu(message: Message) -> None:
         if not is_admin(message):
@@ -341,6 +367,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             "/transmision ID | Plataforma | URL\n"
             "/resultado ID | Gallo ganador | Detalles\n"
             "/comisiones — consultar comisiones\n"
+            "/buscar_usuario ID, nombre o @usuario — buscar usuarios\n"
             "/cancelar — cancelar un proceso en curso"
         )
 

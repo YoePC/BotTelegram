@@ -117,33 +117,58 @@ async def run_user_bot(settings, db) -> None:
             [InlineKeyboardButton(text="🎯 Apostar en este Tope", callback_data=f"betmatch:{match_id}")]
         ])
 
+    def parse_positive_callback_int(raw: str, maximum: int = 2_147_483_647) -> int | None:
+        if not raw.isascii() or not raw.isdecimal():
+            return None
+        value = int(raw)
+        return value if 1 <= value <= maximum else None
+
     @dp.callback_query(F.data.startswith("betmatch:"))
     async def choose_bet_match(callback: CallbackQuery) -> None:
-        if not callback.from_user:
+        if not callback.from_user or not callback.message or not callback.data:
             await callback.answer()
             return
+        parts = callback.data.split(":")
+        match_id = parse_positive_callback_int(parts[1]) if len(parts) == 2 else None
+        if match_id is None:
+            await callback.answer("Solicitud no válida.", show_alert=True)
+            return
         await db.register_user(callback.from_user.id, callback.from_user.username, callback.from_user.first_name)
-        match_id = int(callback.data.split(":")[1])
         match = await db.get_match_for_betting(match_id)
         if not match or match["status"] != "scheduled":
             await callback.answer("Este Tope ya no acepta apuestas.", show_alert=True)
             return
+        participants = re.split(r"\\s+vs\\.?\\s+", match["title"], maxsplit=1, flags=re.I)
+        if len(participants) != 2:
+            await callback.answer("Este Tope no admite apuestas.", show_alert=True)
+            return
         kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=f"🐓 {match['title'].split(' vs ')[0]}", callback_data=f"betside:{match_id}:A")],
-            [InlineKeyboardButton(text=f"🐓 {match['title'].split(' vs ')[-1]}", callback_data=f"betside:{match_id}:B")],
+            [InlineKeyboardButton(text=f"🐓 {participants[0]}", callback_data=f"betside:{match_id}:A")],
+            [InlineKeyboardButton(text=f"🐓 {participants[1]}", callback_data=f"betside:{match_id}:B")],
         ])
         await callback.message.answer(f"Selecciona el Gallo por el que quieres apostar:\n{match['title']}", reply_markup=kb)
         await callback.answer()
 
     @dp.callback_query(F.data.startswith("betside:"))
     async def choose_bet_side(callback: CallbackQuery) -> None:
-        _, match_id, side = callback.data.split(":")
-        match_id = int(match_id)
+        if not callback.message or not callback.data:
+            await callback.answer()
+            return
+        parts = callback.data.split(":")
+        match_id = parse_positive_callback_int(parts[1]) if len(parts) == 3 else None
+        side = parts[2] if len(parts) == 3 else ""
+        if match_id is None or side not in ("A", "B"):
+            await callback.answer("Solicitud no válida.", show_alert=True)
+            return
         match = await db.get_match_for_betting(match_id)
         if not match or match["status"] != "scheduled":
             await callback.answer("Las apuestas están cerradas.", show_alert=True)
             return
-        robot = match["title"].split(" vs ")[0 if side == "A" else -1]
+        participants = re.split(r"\\s+vs\\.?\\s+", match["title"], maxsplit=1, flags=re.I)
+        if len(participants) != 2:
+            await callback.answer("Este Tope no admite apuestas.", show_alert=True)
+            return
+        robot = participants[0 if side == "A" else 1]
         amounts = [10, 50, 100, 200, 500]
         rows = [[InlineKeyboardButton(text=f"{amount} puntos", callback_data=f"betamt:{match_id}:{side}:{amount}")] for amount in amounts]
         await callback.message.answer(f"Elegiste: {robot}\nSelecciona cuánto deseas apostar:", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
@@ -151,11 +176,16 @@ async def run_user_bot(settings, db) -> None:
 
     @dp.callback_query(F.data.startswith("betamt:"))
     async def confirm_bet_amount(callback: CallbackQuery) -> None:
-        if not callback.from_user:
+        if not callback.from_user or not callback.message or not callback.data:
             await callback.answer()
             return
-        _, raw_id, side, raw_amount = callback.data.split(":")
-        match_id, amount = int(raw_id), int(raw_amount)
+        parts = callback.data.split(":")
+        match_id = parse_positive_callback_int(parts[1]) if len(parts) == 4 else None
+        side = parts[2] if len(parts) == 4 else ""
+        amount = parse_positive_callback_int(parts[3], maximum=2_147_483_647) if len(parts) == 4 else None
+        if match_id is None or side not in ("A", "B") or amount is None or amount < 10 or amount % 10:
+            await callback.answer("Solicitud de apuesta no válida.", show_alert=True)
+            return
         outcome = await db.place_bet(match_id, callback.from_user.id, side, amount)
         status = outcome["status"]
         if status == "waiting":

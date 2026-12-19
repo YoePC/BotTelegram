@@ -208,7 +208,7 @@ async def run_user_bot(settings, db) -> None:
         if (
             not match
             or match["status"] != "scheduled"
-            or match.get("competition_status") not in (None, "registration")
+            or match["competition_status"] not in (None, "registration")
         ):
             await callback.answer("Este Tope ya no acepta apuestas. Las competencias en curso están cerradas.", show_alert=True)
             return
@@ -238,7 +238,7 @@ async def run_user_bot(settings, db) -> None:
         if (
             not match
             or match["status"] != "scheduled"
-            or match.get("competition_status") not in (None, "registration")
+            or match["competition_status"] not in (None, "registration")
         ):
             await callback.answer("Las apuestas están cerradas.", show_alert=True)
             return

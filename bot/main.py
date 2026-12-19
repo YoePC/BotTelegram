@@ -316,7 +316,7 @@ async def run_user_bot(settings, db) -> None:
     dp.message.outer_middleware(BannedUserGuard(db))
     dp.callback_query.outer_middleware(BannedUserGuard(db))
     pending_display_names: set[int] = set()
-    deposit_drafts: dict[int, dict[str, object]] = {}\n
+    deposit_drafts: dict[int, dict[str, object]] = {}
     async def register(message: Message) -> None:
         if message.from_user:
             await db.register_user(

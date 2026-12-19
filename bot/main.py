@@ -39,10 +39,8 @@ def build_help_text() -> str:
         "Comandos disponibles:\n"
         "/competencias — competencias abiertas y activas\n"
         "/competencia ID — detalles de una competencia\n"
-        "/registrar_gallo Nombre | Descripción — registrar tu Gallo\n"
         "/mis_gallos — ver tus Gallos\n"
         "/gallo ID — perfil, estadísticas e historial de un Gallo\n"
-        "/inscribir_gallo ID_COMPETENCIA | ID_GALLO — inscribir un Gallo\n"
         "/participantes ID_COMPETENCIA — ver Gallos inscritos\n"
         "/clasificacion ID_COMPETENCIA — tabla de posiciones\n"
         "/ranking — clasificación global de todos los Gallos\n"
@@ -354,7 +352,7 @@ async def run_user_bot(settings, db) -> None:
             f"Fin: {item['ends_at'] or 'Por anunciar'}\n"
             f"Estado: {labels.get(item['status'], item['status'])}\n"
             f"Gallos inscritos: {len(participants)}\n\n"
-            f"Para inscribir tu Gallo: /inscribir_gallo {item['id']} | ID_GALLO"
+            "Las inscripciones de Gallos son gestionadas por los administradores."
         )
 
     @dp.message(F.text == "🐓 Mis Gallos")
@@ -367,34 +365,21 @@ async def run_user_bot(settings, db) -> None:
         if not items:
             await message.answer(
                 "Todavía no has registrado Gallos.\n"
-                "Usa: /registrar_gallo Nombre del Gallo | Descripción"
+                "Los administradores gestionan el registro de Gallos desde el bot privado."
             )
             return
         lines = ["🐓 TUS Gallos"]
         for item in items:
             lines.append(f"\nID #{item['id']} — {item['name']}\n{item['description'] or 'Sin descripción.'}")
-        lines.append("\nPara inscribir uno: /inscribir_gallo ID_COMPETENCIA | ID_GALLO")
+        lines.append("\nLas inscripciones son gestionadas por los administradores.")
         await message.answer("\n".join(lines))
 
-    @dp.message(Command("registrar_gallo", "registrar_robot"))
-    async def register_robot(message: Message) -> None:
-        if not message.from_user:
-            return
-        await register(message)
-        raw = (message.text or "").partition(" ")[2].strip()
-        parts = [part.strip() for part in raw.split("|", 1)]
-        if not parts or not parts[0]:
-            await message.answer("Uso: /registrar_gallo Nombre del Gallo | Descripción")
-            return
-        description = parts[1] if len(parts) > 1 else ""
-        result = await db.create_robot(parts[0], description, message.from_user.id)
-        if result == "duplicate":
-            await message.answer("Ya tienes un Gallo registrado con ese nombre.")
-        else:
-            await message.answer(
-                f"✅ Gallo registrado: {parts[0]} (ID #{result}).\n"
-                "Guarda su ID para inscribirlo en una competencia."
-            )
+    @dp.message(Command("registrar_gallo", "registrar_robot", "inscribir_gallo", "inscribir_robot"))
+    async def admin_only_robot_commands(message: Message) -> None:
+        await message.answer(
+            "⛔ El registro e inscripción de Gallos se gestionan exclusivamente "
+            "desde el bot privado de administración."
+        )
 
     @dp.message(F.text == "🏅 Ranking general")
     @dp.message(Command("ranking"))
@@ -457,31 +442,6 @@ async def run_user_bot(settings, db) -> None:
                     f"{outcome} | {match['scheduled_at']}{competition}"
                 )
         await message.answer("\n".join(lines))
-
-    @dp.message(Command("inscribir_gallo", "inscribir_robot"))
-    async def enroll_robot(message: Message) -> None:
-        if not message.from_user:
-            return
-        await register(message)
-        raw = (message.text or "").partition(" ")[2].strip()
-        parts = [part.strip() for part in raw.split("|")]
-        if len(parts) != 2:
-            await message.answer("Uso: /inscribir_gallo ID_COMPETENCIA | ID_GALLO")
-            return
-        try:
-            competition_id, robot_id = (int(value.lstrip("#")) for value in parts)
-        except ValueError:
-            await message.answer("Los IDs de competencia y Gallo deben ser números.")
-            return
-        outcome = await db.register_robot_for_competition(competition_id, robot_id, message.from_user.id)
-        messages = {
-            "ok": f"✅ Tu Gallo quedó inscrito en la competencia #{competition_id}.",
-            "competition_not_found": "No existe esa competencia.",
-            "registration_closed": "Las inscripciones para esa competencia están cerradas.",
-            "robot_not_found": "No se encontró ese Gallo entre los que tú registraste.",
-            "already_registered": "Ese Gallo ya está inscrito en esta competencia.",
-        }
-        await message.answer(messages[outcome])
 
     @dp.message(Command("participantes"))
     async def competition_participants(message: Message) -> None:

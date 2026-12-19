@@ -1281,7 +1281,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             return
         draft = payment_method_drafts.get(callback.from_user.id)
         kind = callback.data.rsplit(":", 1)[-1]
-        if not draft or draft.get("step") != "kind" or kind not in {"transferencia", "tarjeta", "billetera", "otro"}:
+        if not draft or draft.get("step") != "kind" or kind not in {"transferencia", "tarjeta", "billetera", "zelle", "otro"}:
             await callback.answer("Este registro expiró. Inicia de nuevo.", show_alert=True)
             return
         draft["kind"] = kind
@@ -1310,7 +1310,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         draft["step"] = "instructions"
         await callback.message.answer(
             "Paso 4 de 6: escribe las instrucciones que verá el usuario para realizar el pago. "
-            "No incluyas números completos de tarjetas, contraseñas, PIN ni códigos de seguridad."
+            "No incluyas números de tarjetas, cuentas ni credenciales aquí; esos datos se solicitan cifrados en el paso 6."
         )
         await callback.answer()
 
@@ -1358,6 +1358,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
                     [InlineKeyboardButton(text="🏦 Transferencia", callback_data="paymethod:kind:transferencia")],
                     [InlineKeyboardButton(text="💳 Tarjeta", callback_data="paymethod:kind:tarjeta")],
                     [InlineKeyboardButton(text="👛 Billetera", callback_data="paymethod:kind:billetera")],
+                    [InlineKeyboardButton(text="💵 Zelle", callback_data="paymethod:kind:zelle")],
                     [InlineKeyboardButton(text="➕ Otro", callback_data="paymethod:kind:otro")],
                 ])
             )
@@ -1370,7 +1371,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             draft["step"] = "recipient_details"
             await message.answer(
                 "Paso 6 de 6: escribe los datos públicos necesarios para identificar el destino del pago "
-                "(por ejemplo, banco y alias o datos de transferencia no sensibles). No introduzcas números completos de tarjetas, CVV, PIN ni contraseñas."
+                "Introduce aquí el número de cuenta o tarjeta receptora, o el correo/teléfono de Zelle. Se guardará cifrado. Nunca introduzcas CVV, PIN, contraseña ni códigos de autenticación."
             )
         elif step == "recipient_details":
             draft["recipient_details"] = value

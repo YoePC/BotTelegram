@@ -764,8 +764,9 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if message.from_user:
             removed_match = admin_match_drafts.pop(message.from_user.id, None)
             removed_competition = admin_competition_drafts.pop(message.from_user.id, None)
+            removed_payment_method = payment_method_drafts.pop(message.from_user.id, None)
             await message.answer(
-                "Proceso cancelado." if removed_match or removed_competition
+                "Proceso cancelado." if removed_match or removed_competition or removed_payment_method
                 else "No tienes ningún proceso en curso."
             )
     

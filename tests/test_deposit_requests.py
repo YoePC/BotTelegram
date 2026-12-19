@@ -1,0 +1,58 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from bot.database import Database
+
+
+class DepositRequestTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.db = Database(Path(self.temp_dir.name) / "payments.sqlite3")
+        await self.db.initialize()
+        await self.db.register_user(10101, "cliente", "Cliente")
+        self.method_id = await self.db.create_payment_method(
+            "Transferencia de prueba", "transferencia", "USD",
+            "Instrucciones de prueba", "Titular", "Cuenta de prueba", 9001,
+        )
+
+    async def test_deposit_request_is_pending_and_does_not_credit_wallet(self):
+        wallet_before = await self.db.get_wallet(10101)
+        request_id = await self.db.create_deposit_request(
+            10101, self.method_id, "USD", 2599, "REF-12345"
+        )
+        pending = await self.db.list_deposit_requests("pending_review")
+        wallet_after = await self.db.get_wallet(10101)
+
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["id"], request_id)
+        self.assertEqual(pending[0]["amount_minor"], 2599)
+        self.assertEqual(pending[0]["currency"], "USD")
+        self.assertEqual(pending[0]["status"], "pending_review")
+        self.assertEqual(wallet_after["balance"], wallet_before["balance"])
+
+    async def test_inactive_or_wrong_currency_method_is_rejected(self):
+        await self.db.set_payment_method_active(self.method_id, False, 9001)
+        with self.assertRaises(ValueError):
+            await self.db.create_deposit_request(
+                10101, self.method_id, "USD", 1000, "REF-INACTIVE"
+            )
+
+    async def test_review_can_only_be_applied_once(self):
+        request_id = await self.db.create_deposit_request(
+            10101, self.method_id, "USD", 1000, "REF-REVIEW"
+        )
+        self.assertTrue(await self.db.review_deposit_request(
+            request_id, "verified", 9001, "Pago comprobado"
+        ))
+        self.assertFalse(await self.db.review_deposit_request(
+            request_id, "rejected", 9001, "Segundo intento"
+        ))
+        verified = await self.db.list_deposit_requests("verified")
+        self.assertEqual(len(verified), 1)
+        self.assertEqual(verified[0]["reviewed_by"], 9001)
+
+
+if __name__ == "__main__":
+    unittest.main()

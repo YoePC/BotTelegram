@@ -31,6 +31,8 @@ class PublicDisplayNameTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual(await db.count_users(), 2)
             self.assertEqual(await db.count_users(banned_only=True), 0)
+            found = await db.search_users("alpha")
+            self.assertEqual([user["telegram_id"] for user in found], [1001])
             self.assertTrue(await db.set_user_banned(1002, True))
 
             banned = await db.list_users(limit=10, banned_only=True)

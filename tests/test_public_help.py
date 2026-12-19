@@ -1,7 +1,7 @@
 import sqlite3
 import unittest
 
-from bot.main import (build_competition_matches_keyboard, build_competitions_keyboard, build_help_text, is_public_menu_button, match_winner_label, parse_positive_callback_int)
+from bot.main import (build_competition_matches_keyboard, build_competitions_keyboard, build_help_text, is_public_competition, is_public_menu_button, match_winner_label, parse_positive_callback_int)
 
 
 class PublicHelpTests(unittest.TestCase):
@@ -57,6 +57,12 @@ class PublicHelpTests(unittest.TestCase):
         self.assertNotIn("betmatch:11", callbacks)
         self.assertNotIn("betmatch:12", callbacks)
         self.assertIn("standings:3", callbacks)
+
+    def test_public_competition_filter_hides_finished_and_cancelled(self):
+        self.assertTrue(is_public_competition({"status": "registration"}))
+        self.assertTrue(is_public_competition({"status": "active"}))
+        self.assertFalse(is_public_competition({"status": "finished"}))
+        self.assertFalse(is_public_competition({"status": "cancelled"}))
 
     def test_match_winner_label_supports_sqlite_rows(self):
         connection = sqlite3.connect(':memory:')

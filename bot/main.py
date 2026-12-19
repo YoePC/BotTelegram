@@ -50,6 +50,7 @@ PUBLIC_MENU_BUTTONS = frozenset({
     "🏅 Ranking general",
     "💰 Mi saldo",
     "🎟 Mis apuestas",
+    "📜 Historial de apuestas",
     "ℹ️ Ayuda",
 })
 
@@ -157,6 +158,16 @@ def build_user_bets_keyboard(items: list[dict]) -> InlineKeyboardMarkup | None:
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
+def get_current_user_bets(items: list) -> list:
+    """Apuestas activas: esperando rival o emparejadas."""
+    return [item for item in items if item["status"] in ("waiting", "matched")]
+
+
+def get_user_bet_history(items: list) -> list:
+    """Historial: apuestas ganadas, perdidas o reembolsadas."""
+    return [item for item in items if item["status"] in ("won", "lost", "refunded")]
+
+
 def build_raise_amount_keyboard(bet_id: int, current_amount: int, balance: int) -> InlineKeyboardMarkup | None:
     """Muestra incrementos permitidos según el saldo disponible."""
     increments = (10, 50, 100, 500)
@@ -178,6 +189,7 @@ def main_keyboard() -> ReplyKeyboardMarkup:
             [KeyboardButton(text="🐓 Mis Gallos"), KeyboardButton(text="👤 Mi perfil")],
             [KeyboardButton(text="📊 Clasificación"), KeyboardButton(text="🏅 Ranking general")],
             [KeyboardButton(text="💰 Mi saldo"), KeyboardButton(text="🎟 Mis apuestas")],
+            [KeyboardButton(text="📜 Historial de apuestas")],
             [KeyboardButton(text="ℹ️ Ayuda")],
         ],
         resize_keyboard=True,
@@ -205,7 +217,8 @@ def build_help_text() -> str:
         "/recargar — reclamar 500 puntos si llevas 20 minutos sin saldo\n"
         "/mercado ID_TOPE — ver apuestas esperando rival\n"
         "/apostar ID_TOPE | A/B | PUNTOS — apostar por un Gallo\n"
-        "/mis_apuestas — consultar tus apuestas\n"
+        "/mis_apuestas — consultar tus apuestas activas\n"
+        "/historial_apuestas — consultar apuestas ganadas, perdidas y reembolsadas\n"
         "/id — tu ID de Telegram\n"
         "/ayuda — mostrar esta ayuda\n\n"
         "Los resultados y enlaces son publicados por los administradores.\n"
@@ -394,15 +407,12 @@ async def run_user_bot(settings, db) -> None:
         if not message.from_user:
             return
         await register(message)
-        items = await db.list_user_bets(message.from_user.id)
+        items = get_current_user_bets(await db.list_user_bets(message.from_user.id))
         if not items:
-            await message.answer("Todavía no tienes apuestas. Usa /topes para elegir un Tope.")
+            await message.answer("No tienes apuestas activas en este momento. Usa /topes para elegir un Tope.")
             return
-        labels = {
-            "waiting": "⏳ Esperando rival", "matched": "🤝 Emparejada",
-            "won": "🏆 Ganada", "lost": "❌ Perdida", "refunded": "↩️ Reembolsada",
-        }
-        lines = ["🎟 TUS APUESTAS"]
+        labels = {"waiting": "⏳ Esperando rival", "matched": "🤝 Emparejada"}
+        lines = ["🎟 TUS APUESTAS ACTIVAS"]
         for item in items:
             lines.append(
                 f"\nTope #{item['match_id']} — {item['title']}\n"
@@ -411,6 +421,27 @@ async def run_user_bot(settings, db) -> None:
                 f"Estado: {labels[item['status']]}"
             )
         await message.answer("\n".join(lines), reply_markup=build_user_bets_keyboard(items))
+
+    @dp.message(F.text == "📜 Historial de apuestas")
+    @dp.message(Command("historial_apuestas"))
+    async def bet_history(message: Message) -> None:
+        if not message.from_user:
+            return
+        await register(message)
+        items = get_user_bet_history(await db.list_user_bets(message.from_user.id))
+        if not items:
+            await message.answer("Todavía no tienes apuestas ganadas, perdidas o reembolsadas.")
+            return
+        labels = {"won": "🏆 Ganada", "lost": "❌ Perdida", "refunded": "↩️ Reembolsada"}
+        lines = ["📜 HISTORIAL DE APUESTAS"]
+        for item in items:
+            lines.append(
+                f"\nTope #{item['match_id']} — {item['title']}\n"
+                f"Gallo elegido: {'A' if item['robot_side'] == 'A' else 'B'} | "
+                f"Cantidad: {item['amount']} puntos\n"
+                f"Estado: {labels[item['status']]}"
+            )
+        await message.answer("\n".join(lines))
 
     @dp.callback_query(F.data.startswith("betraise:"))
     async def raise_bet_options(callback: CallbackQuery) -> None:

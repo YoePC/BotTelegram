@@ -185,7 +185,7 @@ def format_open_bets_message(match: dict, offers: list[dict]) -> str:
         side = str(item["robot_side"]).upper()
         selected_gallo = first_gallo if side == "A" else second_gallo
         lines.extend([
-            f"┌ 🧾 OFERTA #{item['id']}",
+            "┌ 🧾 OFERTA",
             f"│ 👤 {owner}",
             f"│ 🎯 Eligió: {selected_gallo}",
             f"│ 💰 Apuesta: {item['amount']} puntos",

@@ -86,6 +86,11 @@ class PublicInputGuard(BaseMiddleware):
         return await handler(event, data)
 
 
+def is_public_competition(item) -> bool:
+    """Solo muestra competencias abiertas o en curso en el bot público."""
+    return item["status"] in ("registration", "active")
+
+
 def match_winner_label(item) -> str:
     """Obtiene el ganador de filas SQLite o diccionarios Appwrite."""
     return item["winner"] or "Pendiente"
@@ -440,7 +445,10 @@ async def run_user_bot(settings, db) -> None:
     @dp.message(Command("competencias"))
     async def competitions(message: Message) -> None:
         await register(message)
-        items = await db.list_competitions()
+        items = [
+            item for item in await db.list_competitions()
+            if is_public_competition(item)
+        ]
         if not items:
             await message.answer("🏆 Todavía no hay competencias abiertas o activas.")
             return

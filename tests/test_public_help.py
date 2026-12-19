@@ -47,7 +47,7 @@ class PublicHelpTests(unittest.TestCase):
             {"id": 10, "title": "Gallo A vs Gallo B", "status": "scheduled"},
             {"id": 11, "title": "Gallo C vs Gallo D", "status": "live"},
             {"id": 12, "title": "Gallo E vs Gallo F", "status": "finished"},
-        ], 3)
+        ], 3, "registration")
         callbacks = [
             button.callback_data
             for row in keyboard.inline_keyboard
@@ -57,6 +57,18 @@ class PublicHelpTests(unittest.TestCase):
         self.assertNotIn("betmatch:11", callbacks)
         self.assertNotIn("betmatch:12", callbacks)
         self.assertIn("standings:3", callbacks)
+
+    def test_competition_in_progress_does_not_offer_bet_buttons(self):
+        keyboard = build_competition_matches_keyboard([
+            {"id": 20, "title": "Gallo A vs Gallo B", "status": "scheduled"},
+        ], 7, "active")
+        callbacks = [
+            button.callback_data
+            for row in keyboard.inline_keyboard
+            for button in row
+        ]
+        self.assertNotIn("betmatch:20", callbacks)
+        self.assertIn("standings:7", callbacks)
 
     def test_public_competition_filter_hides_finished_and_cancelled(self):
         self.assertTrue(is_public_competition({"status": "registration"}))

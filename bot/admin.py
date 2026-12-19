@@ -396,6 +396,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             "/transmision ID | Plataforma | URL\n"
             "/resultado ID | Gallo ganador | Detalles\n"
             "/comisiones — consultar comisiones\n"
+            "/metodos — gestionar métodos de pago\n"
             "/buscar_usuario ID, nombre o @usuario — buscar usuarios\n"
             "/cancelar — cancelar un proceso en curso"
         )
@@ -1165,10 +1166,16 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
                 f"Tipo: {item['kind']} · Moneda: {item['currency']}\n"
                 f"Estado: {'🟢 Activo' if active else '⚪ Inactivo'}"
             )
-            rows.append([InlineKeyboardButton(
-                text=f"{'🔴 Desactivar' if active else '🟢 Activar'} · {item['name'][:25]} ({item['currency']})",
-                callback_data=f"paymethod:toggle:{item['id']}:{'0' if active else '1'}",
-            )])
+            rows.append([
+                InlineKeyboardButton(
+                    text=f"ℹ️ {item['name'][:18]} · {item['currency']}",
+                    callback_data=f"paymethod:view:{item['id']}",
+                ),
+                InlineKeyboardButton(
+                    text="🔴 Desactivar" if active else "🟢 Activar",
+                    callback_data=f"paymethod:toggle:{item['id']}:{'0' if active else '1'}",
+                ),
+            ])
         rows.append([InlineKeyboardButton(text="🔄 Actualizar", callback_data="paymethod:list")])
         markup = InlineKeyboardMarkup(inline_keyboard=rows)
         text_value = "\n\n".join(lines)
@@ -1197,6 +1204,37 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             await callback.answer("No autorizado.", show_alert=True)
             return
         await show_payment_methods(callback, edit=True)
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("paymethod:view:"))
+    async def payment_method_view(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        try:
+            method_id = int(callback.data.rsplit(":", 1)[-1])
+        except (ValueError, AttributeError):
+            await callback.answer("Método no válido.", show_alert=True)
+            return
+        methods = await db.list_payment_methods()
+        item = next((method for method in methods if int(method["id"]) == method_id), None)
+        if not item:
+            await callback.answer("No existe ese método.", show_alert=True)
+            return
+        details = (
+            f"💳 MÉTODO #{item['id']} · {item['name']}\n\n"
+            f"Tipo: {item['kind']}\nMoneda: {item['currency']}\n"
+            f"Estado: {'Activo' if item['is_active'] else 'Inactivo'}\n"
+            f"Instrucciones: {item['instructions']}\n"
+            f"Titular: {item['recipient_label'] or 'No indicado'}\n"
+            f"Datos del destinatario: {item['recipient_details'] or 'No indicados'}"
+        )
+        await edit_message_if_changed(
+            callback.message, details,
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="⬅️ Volver a métodos", callback_data="paymethod:list")]
+            ]),
+        )
         await callback.answer()
 
     @dp.callback_query(F.data.startswith("paymethod:toggle:"))

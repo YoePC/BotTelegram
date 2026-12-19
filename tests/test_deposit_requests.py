@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +8,7 @@ from bot.database import Database
 
 class DepositRequestTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        os.environ["PAYMENT_DATA_ENCRYPTION_KEY"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
         self.db = Database(Path(self.temp_dir.name) / "payments.sqlite3")
@@ -17,12 +19,17 @@ class DepositRequestTests(unittest.IsolatedAsyncioTestCase):
             "Instrucciones de prueba", "Titular", "Cuenta de prueba", 9001,
         )
 
-    async def test_payment_method_rejects_full_card_numbers(self):
-        with self.assertRaises(ValueError):
-            await self.db.create_payment_method(
-                "Tarjeta", "tarjeta", "USD", "Paga aquí",
-                "Titular", "4111 1111 1111 1111", 9001,
-            )
+    async def test_payment_method_encrypts_and_returns_recipient_card_details(self):
+        method_id = await self.db.create_payment_method(
+            "Tarjeta", "tarjeta", "USD", "Paga aquí",
+            "Titular", "4111 1111 1111 1111", 9001,
+        )
+        async with self.db.connect() as conn:
+            row = await (await conn.execute("SELECT recipient_details FROM payment_methods WHERE id = ?", (method_id,))).fetchone()
+        self.assertNotIn("4111 1111 1111 1111", row["recipient_details"])
+        methods = await self.db.list_payment_methods()
+        saved = next(item for item in methods if item["id"] == method_id)
+        self.assertEqual(saved["recipient_details"], "4111 1111 1111 1111")
 
     async def test_deposit_request_is_pending_and_does_not_credit_wallet(self):
         wallet_before = await self.db.get_wallet(10101)

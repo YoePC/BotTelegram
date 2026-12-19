@@ -145,7 +145,7 @@ def build_open_bets_keyboard(items: list[dict]) -> InlineKeyboardMarkup | None:
     """Un botón independiente para aceptar cada apuesta publicada."""
     rows = []
     for item in items:
-        owner = item["first_name"] or (f"@{item['username']}" if item["username"] else f"Usuario {item['user_id']}")
+        owner = item["display_name"] or item["first_name"] or (f"@{item['username']}" if item["username"] else f"Usuario {item['user_id']}")
         rows.append([InlineKeyboardButton(
             text=f"⚔️ Ir en contra — {str(owner)[:16]} | {item['amount']} pts",
             callback_data=f"betaccept:{item['id']}",
@@ -179,7 +179,7 @@ def format_open_bets_message(match: dict, offers: list[dict]) -> str:
 
     lines.extend([f"📣 OFERTAS ABIERTAS  ·  {len(offers)}", ""])
     for index, item in enumerate(offers):
-        owner = item["first_name"] or (
+        owner = item["display_name"] or item["first_name"] or (
             f"@{item['username']}" if item["username"] else f"Usuario {item['user_id']}"
         )
         side = str(item["robot_side"]).upper()
@@ -287,6 +287,7 @@ async def run_user_bot(settings, db) -> None:
     bot = Bot(token=settings.bot_token)
     dp = Dispatcher()
     dp.message.outer_middleware(PublicInputGuard())
+    pending_display_names: set[int] = set()
 
     async def register(message: Message) -> None:
         if message.from_user:
@@ -392,13 +393,54 @@ async def run_user_bot(settings, db) -> None:
 
     @dp.message(Command("start"))
     async def start(message: Message) -> None:
+        if not message.from_user:
+            return
         await register(message)
+        user = await db.get_user(message.from_user.id)
+        if not user or not user["display_name"]:
+            pending_display_names.add(message.from_user.id)
+            await message.answer(
+                "¡Bienvenido a GalloFight! 🐓\n\n"
+                "Antes de comenzar, escribe el nombre o apodo por el que quieres "
+                "que los demás usuarios te reconozcan (de 2 a 24 caracteres)."
+            )
+            return
         await message.answer(
             "¡Bienvenido a GalloFight! 🐓\n"
             "Aquí podrás consultar Topes, transmisiones y resultados.\n\n"
             "Usa los botones del menú o escribe /ayuda para ver los comandos.",
             reply_markup=main_keyboard(),
         )
+
+    @dp.message(lambda message: bool(message.from_user and message.from_user.id in pending_display_names))
+    async def receive_first_display_name(message: Message) -> None:
+        if not message.from_user or not message.text:
+            return
+        candidate = message.text.strip()
+        if candidate in PUBLIC_MENU_BUTTONS or candidate.startswith("/"):
+            await message.answer("Primero escribe el apodo que quieres usar (de 2 a 24 caracteres).")
+            return
+        if not 2 <= len(candidate) <= 24:
+            await message.answer("El nombre debe tener entre 2 y 24 caracteres. Inténtalo de nuevo.")
+            return
+        if not await db.set_user_display_name(message.from_user.id, candidate):
+            await message.answer("No pude guardar tu nombre. Escribe /start e inténtalo otra vez.")
+            return
+        pending_display_names.discard(message.from_user.id)
+        await message.answer(
+            f"¡Perfecto! Desde ahora te reconocerán como: {candidate}",
+            reply_markup=main_keyboard(),
+        )
+
+    @dp.callback_query(F.data == "profile:rename")
+    async def begin_display_name_change(callback: CallbackQuery) -> None:
+        if not callback.from_user:
+            await callback.answer()
+            return
+        pending_display_names.add(callback.from_user.id)
+        if callback.message:
+            await callback.message.answer("Escribe tu nuevo nombre público (de 2 a 24 caracteres).")
+        await callback.answer("Puedes cambiar tu nombre.")
 
     @dp.message(Command("menu"))
     async def menu_command(message: Message) -> None:
@@ -1106,11 +1148,17 @@ async def run_user_bot(settings, db) -> None:
         await register(message)
         user = await db.get_user(message.from_user.id)
         username = f"@{user['username']}" if user["username"] else "No configurado"
+        display_name = user["display_name"] or "Sin configurar"
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="✏️ Cambiar mi nombre", callback_data="profile:rename")]
+        ])
         await message.answer(
             "👤 TU PERFIL\n"
-            f"Nombre: {user['first_name']}\n"
+            f"Nombre público: {display_name}\n"
+            f"Nombre de Telegram: {user['first_name']}\n"
             f"Usuario: {username}\n"
-            f"ID: {user['telegram_id']}"
+            f"ID: {user['telegram_id']}",
+            reply_markup=keyboard,
         )
 
     logger.info("Bot público de GalloFight iniciado.")

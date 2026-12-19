@@ -156,7 +156,7 @@ def build_open_bets_keyboard(items: list[dict]) -> InlineKeyboardMarkup | None:
 def format_open_bets_message(match: dict, offers: list[dict]) -> str:
     """Presenta el mercado usando los nombres reales de los gallos."""
     title = str(match["title"] or "Tope").strip()
-    participants = re.split(r"\\s+vs\\.?\\s+", title, maxsplit=1, flags=re.IGNORECASE)
+    participants = re.split(r"\s+vs\.?\s+", title, maxsplit=1, flags=re.IGNORECASE)
     first_gallo = participants[0].strip() if participants else "Gallo A"
     second_gallo = participants[1].strip() if len(participants) > 1 else "Gallo B"
     lines = [

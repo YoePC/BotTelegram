@@ -1,6 +1,6 @@
 import unittest
 
-from bot.main import build_help_text, parse_positive_callback_int
+from bot.main import build_help_text, is_public_menu_button, parse_positive_callback_int
 
 
 class PublicHelpTests(unittest.TestCase):
@@ -17,6 +17,20 @@ class PublicHelpTests(unittest.TestCase):
         self.assertTrue(contains_emoji("Hola 🐓"))
         self.assertTrue(contains_emoji("🇨🇺"))
         self.assertFalse(contains_emoji("Hola GalloFight 123"))
+
+    def test_public_menu_buttons_with_emojis_are_allowed(self):
+        menu_buttons = (
+            "🏆 Competencias", "🐓 Topes", "📺 Transmisiones",
+            "🏁 Resultados", "🐓 Mis Gallos", "👤 Mi perfil",
+            "📊 Clasificación", "🏅 Ranking general", "💰 Mi saldo",
+            "🎟 Mis apuestas", "ℹ️ Ayuda",
+        )
+        for button_text in menu_buttons:
+            with self.subTest(button=button_text):
+                self.assertTrue(is_public_menu_button(button_text))
+
+        self.assertFalse(is_public_menu_button("Hola 🐓"))
+        self.assertFalse(is_public_menu_button("🏆 Competencias extra"))
 
     def test_betting_callback_integer_validation(self):
         self.assertEqual(parse_positive_callback_int("123"), 123)

@@ -174,7 +174,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             return
         await message.answer(
             f"✅ Gallo registrado correctamente.\n"
-            f"Propietario: {owner.get('first_name') or owner_id} (ID {owner_id})\n"
+            f"Propietario: {owner['first_name'] or owner_id} (ID {owner_id})\n"
             f"Gallo: {parts[1]} (ID #{result})"
         )
 

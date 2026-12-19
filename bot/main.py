@@ -108,15 +108,19 @@ def build_competitions_keyboard(items: list[dict]) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def build_competition_matches_keyboard(items: list[dict], competition_id: int) -> InlineKeyboardMarkup | None:
-    """Ofrece apostar en los Topes programados y consultar la clasificación."""
-    rows = [
-        [InlineKeyboardButton(
-            text=f"🎯 Apostar: {item['title']}",
-            callback_data=f"betmatch:{item['id']}",
-        )]
-        for item in items if item["status"] == "scheduled"
-    ]
+def build_competition_matches_keyboard(
+    items: list[dict], competition_id: int, competition_status: str
+) -> InlineKeyboardMarkup:
+    """Solo ofrece apuestas si la competencia sigue abierta para inscripción."""
+    rows = []
+    if competition_status == "registration":
+        rows = [
+            [InlineKeyboardButton(
+                text=f"🎯 Apostar: {item['title']}",
+                callback_data=f"betmatch:{item['id']}",
+            )]
+            for item in items if item["status"] == "scheduled"
+        ]
     rows.append([
         InlineKeyboardButton(
             text="📊 Ver clasificación",
@@ -201,8 +205,12 @@ async def run_user_bot(settings, db) -> None:
             return
         await db.register_user(callback.from_user.id, callback.from_user.username, callback.from_user.first_name)
         match = await db.get_match_for_betting(match_id)
-        if not match or match["status"] != "scheduled":
-            await callback.answer("Este Tope ya no acepta apuestas.", show_alert=True)
+        if (
+            not match
+            or match["status"] != "scheduled"
+            or match.get("competition_status") not in (None, "registration")
+        ):
+            await callback.answer("Este Tope ya no acepta apuestas. Las competencias en curso están cerradas.", show_alert=True)
             return
         participants = re.split(r"\s+vs\.?\s+", match["title"], maxsplit=1, flags=re.I)
         if len(participants) != 2:
@@ -227,7 +235,11 @@ async def run_user_bot(settings, db) -> None:
             await callback.answer("Solicitud no válida.", show_alert=True)
             return
         match = await db.get_match_for_betting(match_id)
-        if not match or match["status"] != "scheduled":
+        if (
+            not match
+            or match["status"] != "scheduled"
+            or match.get("competition_status") not in (None, "registration")
+        ):
             await callback.answer("Las apuestas están cerradas.", show_alert=True)
             return
         participants = re.split(r"\s+vs\.?\s+", match["title"], maxsplit=1, flags=re.I)
@@ -515,11 +527,13 @@ async def run_user_bot(settings, db) -> None:
                     f"Fecha: {item['scheduled_at']}\n{state}"
                 )
 
-        if any(item["status"] == "scheduled" for item in matches):
-            lines.append("\nSelecciona un Tope para elegir el Gallo y la cantidad de puntos.")
+        if competition["status"] == "registration" and any(item["status"] == "scheduled" for item in matches):
+            lines.append("\nSelecciona un Tope programado para apostar.")
+        elif competition["status"] == "active":
+            lines.append("\n🔒 Las apuestas están cerradas porque esta competencia ya está en curso.")
         await callback.message.answer(
             "\n".join(lines),
-            reply_markup=build_competition_matches_keyboard(matches, competition_id),
+            reply_markup=build_competition_matches_keyboard(matches, competition_id, competition["status"]),
         )
         await callback.answer()
 

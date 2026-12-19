@@ -138,7 +138,7 @@ async def run_user_bot(settings, db) -> None:
         if not match or match["status"] != "scheduled":
             await callback.answer("Este Tope ya no acepta apuestas.", show_alert=True)
             return
-        participants = re.split(r"\\s+vs\\.?\\s+", match["title"], maxsplit=1, flags=re.I)
+        participants = re.split(r"\s+vs\.?\s+", match["title"], maxsplit=1, flags=re.I)
         if len(participants) != 2:
             await callback.answer("Este Tope no admite apuestas.", show_alert=True)
             return
@@ -164,7 +164,7 @@ async def run_user_bot(settings, db) -> None:
         if not match or match["status"] != "scheduled":
             await callback.answer("Las apuestas están cerradas.", show_alert=True)
             return
-        participants = re.split(r"\\s+vs\\.?\\s+", match["title"], maxsplit=1, flags=re.I)
+        participants = re.split(r"\s+vs\.?\s+", match["title"], maxsplit=1, flags=re.I)
         if len(participants) != 2:
             await callback.answer("Este Tope no admite apuestas.", show_alert=True)
             return

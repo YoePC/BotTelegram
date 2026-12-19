@@ -432,9 +432,11 @@ class AppwriteDatabase:
             await self._audit(admin_id, "create_match", ident, title, tx)
         return ident
 
-    async def list_matches(self, limit: int = 10) -> list[Any]:
+    async def list_matches(self, limit: int = 10, include_all: bool = False) -> list[Any]:
         comps = {r["id"]: r.get("name") for r in await self._rows("competitions")}
-        rows = [r for r in await self._rows("matches") if r.get("status") in ("scheduled", "live")]
+        rows = await self._rows("matches")
+        if not include_all:
+            rows = [r for r in rows if r.get("status") in ("scheduled", "live")]
         rows.sort(key=lambda r: (r.get("scheduled_at", ""), int(r["id"])))
         return [{**r, "competition_name": comps.get(r.get("competition_id"))} for r in rows[:limit]]
 

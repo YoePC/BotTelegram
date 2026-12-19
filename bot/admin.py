@@ -11,6 +11,11 @@ from bot.database import Database
 logger = logging.getLogger("gallofight.admin")
 
 
+def is_authorized_admin(user_id: int | None, chat_type: str | None, admin_ids) -> bool:
+    """Solo permite gestionar el bot desde un chat privado y con ID autorizado."""
+    return user_id is not None and chat_type == "private" and user_id in admin_ids
+
+
 def admin_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
@@ -28,7 +33,15 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
     dp = Dispatcher()
 
     def is_admin(message: Message) -> bool:
-        return bool(message.from_user and message.from_user.id in settings.admin_ids)
+        return bool(message.from_user and is_authorized_admin(
+            message.from_user.id, message.chat.type, settings.admin_ids
+        ))
+
+    def is_admin_callback(callback: CallbackQuery) -> bool:
+        chat = callback.message.chat if callback.message else None
+        return bool(callback.from_user and chat and is_authorized_admin(
+            callback.from_user.id, chat.type, settings.admin_ids
+        ))
 
     admin_match_drafts: dict[int, dict[str, str]] = {}
 
@@ -212,14 +225,14 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
 
     @dp.callback_query(F.data == "adminhome")
     async def admin_home_callback(callback: CallbackQuery) -> None:
-        if callback.from_user.id not in settings.admin_ids:
+        if not is_admin_callback(callback):
             await callback.answer("No autorizado.", show_alert=True)
             return
         await show_admin_dashboard(callback, "Panel actualizado.")
 
     @dp.callback_query(F.data.startswith("adminmatches:"))
     async def admin_matches_callback(callback: CallbackQuery) -> None:
-        if callback.from_user.id not in settings.admin_ids:
+        if not is_admin_callback(callback):
             await callback.answer("No autorizado.", show_alert=True)
             return
         status = callback.data.split(":", 1)[1]
@@ -250,7 +263,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
 
     @dp.callback_query(F.data == "admincompetitions")
     async def admin_competitions_callback(callback: CallbackQuery) -> None:
-        if callback.from_user.id not in settings.admin_ids:
+        if not is_admin_callback(callback):
             await callback.answer("No autorizado.", show_alert=True)
             return
         competitions = await db.list_competitions(include_all=True)
@@ -268,7 +281,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
 
     @dp.callback_query(F.data == "admincompetitionhelp")
     async def admin_competition_help_callback(callback: CallbackQuery) -> None:
-        if callback.from_user.id not in settings.admin_ids:
+        if not is_admin_callback(callback):
             await callback.answer("No autorizado.", show_alert=True)
             return
         await callback.message.edit_text(
@@ -279,7 +292,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
 
     @dp.callback_query(F.data.startswith("admincompstatus:"))
     async def admin_competition_status_callback(callback: CallbackQuery) -> None:
-        if callback.from_user.id not in settings.admin_ids:
+        if not is_admin_callback(callback):
             await callback.answer("No autorizado.", show_alert=True)
             return
         competition_id = int(callback.data.split(":", 1)[1])
@@ -303,7 +316,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
 
     @dp.callback_query(F.data.startswith("adminsetcomp:"))
     async def admin_set_competition_status_callback(callback: CallbackQuery) -> None:
-        if callback.from_user.id not in settings.admin_ids:
+        if not is_admin_callback(callback):
             await callback.answer("No autorizado.", show_alert=True)
             return
         _, raw_id, status = callback.data.split(":")
@@ -320,7 +333,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
 
     @dp.callback_query(F.data.startswith("adminmatchinfo:"))
     async def admin_match_info_callback(callback: CallbackQuery) -> None:
-        if callback.from_user.id not in settings.admin_ids:
+        if not is_admin_callback(callback):
             await callback.answer("No autorizado.", show_alert=True)
             return
         match_id = int(callback.data.split(":", 1)[1])
@@ -339,7 +352,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
 
     @dp.callback_query(F.data == "admincreate")
     async def admin_create_match_start(callback: CallbackQuery) -> None:
-        if callback.from_user.id not in settings.admin_ids:
+        if not is_admin_callback(callback):
             await callback.answer("No autorizado.", show_alert=True)
             return
         admin_match_drafts[callback.from_user.id] = {"step": "title"}
@@ -365,6 +378,9 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
     
     @dp.message(Command("cancelar"))
     async def cancel_admin_creation(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ No autorizado.")
+            return
         if message.from_user:
             removed = admin_match_drafts.pop(message.from_user.id, None)
             await message.answer("Proceso cancelado." if removed else "No tienes ningún proceso en curso.")
@@ -372,7 +388,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
     
     @dp.message(F.text, lambda message: bool(message.from_user and message.from_user.id in admin_match_drafts))
     async def admin_create_match_steps(message: Message) -> None:
-        if not message.from_user or message.from_user.id not in admin_match_drafts:
+        if not is_admin(message) or not message.from_user or message.from_user.id not in admin_match_drafts:
             return
         if message.from_user.id not in settings.admin_ids:
             admin_match_drafts.pop(message.from_user.id, None)
@@ -476,7 +492,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
     
     @dp.callback_query(F.data.startswith("adminlive:"))
     async def admin_start_match(callback: CallbackQuery) -> None:
-        if callback.from_user.id not in settings.admin_ids:
+        if not is_admin_callback(callback):
             await callback.answer("No autorizado.", show_alert=True)
             return
         match_id = int(callback.data.split(":")[1])
@@ -491,7 +507,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
     
     @dp.callback_query(F.data.startswith("adminres:"))
     async def admin_choose_result(callback: CallbackQuery) -> None:
-        if callback.from_user.id not in settings.admin_ids:
+        if not is_admin_callback(callback):
             await callback.answer("No autorizado.", show_alert=True)
             return
         match_id = int(callback.data.split(":")[1])
@@ -514,7 +530,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
     
     @dp.callback_query(F.data.startswith("adminwin:"))
     async def admin_publish_result(callback: CallbackQuery) -> None:
-        if callback.from_user.id not in settings.admin_ids:
+        if not is_admin_callback(callback):
             await callback.answer("No autorizado.", show_alert=True)
             return
         _, raw_id, choice = callback.data.split(":")
@@ -535,7 +551,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
     
     @dp.callback_query(F.data == "admincomm")
     async def admin_commission_button(callback: CallbackQuery) -> None:
-        if callback.from_user.id not in settings.admin_ids:
+        if not is_admin_callback(callback):
             await callback.answer("No autorizado.", show_alert=True)
             return
         totals = await db.get_admin_commissions()

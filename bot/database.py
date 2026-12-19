@@ -574,18 +574,17 @@ class Database:
             await db.commit()
             return match_id
 
-    async def list_matches(self, limit: int = 10) -> list[Any]:
+    async def list_matches(self, limit: int = 10, include_all: bool = False) -> list[Any]:
         async with self.connect() as db:
-            cursor = await db.execute(
-                """
+            query = """
                 SELECT matches.*, competitions.name AS competition_name
                 FROM matches
                 LEFT JOIN competitions ON competitions.id = matches.competition_id
-                WHERE matches.status IN ('scheduled', 'live')
-                ORDER BY matches.scheduled_at ASC, matches.id ASC LIMIT ?
-                """,
-                (limit,),
-            )
+            """
+            if not include_all:
+                query += " WHERE matches.status IN ('scheduled', 'live')"
+            query += " ORDER BY matches.scheduled_at ASC, matches.id ASC LIMIT ?"
+            cursor = await db.execute(query, (limit,))
             return await cursor.fetchall()
 
     async def list_competition_matches(self, competition_id: int) -> list[Any]:

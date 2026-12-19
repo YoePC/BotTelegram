@@ -35,12 +35,13 @@ class PublicHelpTests(unittest.TestCase):
 
     def test_open_bets_keyboard_has_one_manual_accept_button_per_offer(self):
         keyboard = build_open_bets_keyboard([
-            {"id": 7, "user_id": 101, "first_name": "Alpha", "robot_side": "A", "amount": 100},
-            {"id": 8, "user_id": 202, "first_name": "Beta", "robot_side": "B", "amount": 200},
+            {"id": 7, "user_id": 101, "first_name": "Telegram Alpha", "display_name": "El Tigre", "robot_side": "A", "amount": 100},
+            {"id": 8, "user_id": 202, "first_name": "Telegram Beta", "display_name": None, "robot_side": "B", "amount": 200},
         ])
         buttons = [row[0] for row in keyboard.inline_keyboard]
         self.assertEqual([button.callback_data for button in buttons], ["betaccept:7", "betaccept:8"])
         self.assertIn("Ir en contra", buttons[0].text)
+        self.assertIn("El Tigre", buttons[0].text)
         self.assertIn("100 pts", buttons[0].text)
 
     def test_user_bets_keyboard_has_separate_raise_option_for_each_waiting_match(self):

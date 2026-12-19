@@ -1136,6 +1136,14 @@ class Database:
         if not reference or len(reference) > 160:
             raise ValueError("La referencia es obligatoria y debe tener 160 caracteres o menos.")
         async with self.connect() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            duplicate = await (await db.execute(
+                """SELECT id FROM deposit_requests
+                   WHERE payment_method_id = ? AND currency = ? AND reference = ?""",
+                (payment_method_id, currency, reference),
+            )).fetchone()
+            if duplicate:
+                raise ValueError("Esa referencia ya fue utilizada para este método.")
             method = await (await db.execute(
                 "SELECT id FROM payment_methods WHERE id = ? AND currency = ? AND is_active = 1",
                 (payment_method_id, currency),

@@ -17,6 +17,17 @@ def is_authorized_admin(user_id: int | None, chat_type: str | None, admin_ids) -
     return user_id is not None and chat_type == "private" and user_id in admin_ids
 
 
+async def edit_message_if_changed(message, text: str, reply_markup=None) -> bool:
+    """Edita un mensaje y trata como éxito los cambios que Telegram considera idénticos."""
+    try:
+        await message.edit_text(text, reply_markup=reply_markup)
+        return True
+    except TelegramBadRequest as exc:
+        if "message is not modified" in str(exc).lower():
+            return False
+        raise
+
+
 def admin_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
@@ -89,7 +100,10 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if isinstance(target, Message):
             await target.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
         else:
-            await target.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+            await edit_message_if_changed(
+                target.message, text,
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+            )
             if answer_callback:
                 await target.answer(answer_callback)
 
@@ -161,13 +175,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if isinstance(target, Message):
             await target.answer(text, reply_markup=markup)
         else:
-            try:
-                await target.message.edit_text(text, reply_markup=markup)
-            except TelegramBadRequest as exc:
-                # Telegram devuelve este error cuando el filtro seleccionado
-                # ya está visible y el contenido/teclado no cambia.
-                if "message is not modified" not in str(exc).lower():
-                    raise
+            await edit_message_if_changed(target.message, text, reply_markup=markup)
             if answer_callback:
                 await target.answer()
 

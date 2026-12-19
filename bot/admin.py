@@ -1148,6 +1148,56 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
                 f"🏁 Resultado publicado para el Tope #{match_id}.\nGanador: {parts[1]}"
             )
     
+
+    @dp.message(Command("metodos"))
+    async def admin_payment_methods(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ No autorizado.")
+            return
+        methods = await db.list_payment_methods()
+        if not methods:
+            await message.answer("💳 Aún no hay métodos.\n/metodo_add Nombre | tipo | moneda | instrucciones | titular | datos\nTipos: transferencia, tarjeta, billetera, otro. Monedas: USD, DOP, CUP.")
+            return
+        lines = ["💳 MÉTODOS DE PAGO"]
+        for item in methods:
+            active = "ACTIVO" if item["is_active"] else "INACTIVO"
+            lines.append(f"\n#{item['id']} · {item['name']} · {item['currency']} · {active}\nTipo: {item['kind']}\nInstrucciones: {item['instructions']}\nTitular: {item['recipient_label'] or 'No indicado'}\nDatos receptor: {item['recipient_details'] or 'No indicados'}")
+        lines.append("\nActivar/desactivar: /metodo_estado ID activo|inactivo")
+        await message.answer("\n".join(lines))
+
+    @dp.message(Command("metodo_add"))
+    async def admin_add_payment_method(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ No autorizado.")
+            return
+        parts = [part.strip() for part in (message.text or "").partition(" ")[2].split("|")]
+        if len(parts) != 6 or any(not part for part in parts):
+            await message.answer("Formato: /metodo_add Nombre | tipo | moneda | instrucciones | titular | datos")
+            return
+        name, kind, currency, instructions, recipient_label, recipient_details = parts
+        try:
+            ident = await db.create_payment_method(name, kind.lower(), currency.upper(), instructions, recipient_label, recipient_details, message.from_user.id)
+        except ValueError as exc:
+            await message.answer(str(exc))
+            return
+        await message.answer(f"✅ Método #{ident} creado en {currency.upper()}.")
+
+    @dp.message(Command("metodo_estado"))
+    async def admin_toggle_payment_method(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ No autorizado.")
+            return
+        parts = (message.text or "").partition(" ")[2].split()
+        if len(parts) != 2 or not parts[0].isascii() or not parts[0].isdecimal():
+            await message.answer("Uso: /metodo_estado ID activo|inactivo")
+            return
+        state = parts[1].lower()
+        if state not in {"activo", "inactivo"}:
+            await message.answer("El estado debe ser activo o inactivo.")
+            return
+        ok = await db.set_payment_method_active(int(parts[0]), state == "activo", message.from_user.id)
+        await message.answer("✅ Estado actualizado." if ok else "No existe ese método.")
+
     logger.info("Bot administrativo iniciado.")
     try:
         await dp.start_polling(bot)

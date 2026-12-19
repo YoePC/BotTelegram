@@ -692,9 +692,11 @@ class AppwriteDatabase:
         currency = currency.upper()
         if currency not in {"USD", "DOP", "CUP"}: raise ValueError("Moneda no permitida.")
         if kind not in {"transferencia", "tarjeta", "billetera", "zelle", "otro"}: raise ValueError("Tipo de método no permitido.")
-        sensitive_text = " ".join((instructions, recipient_label, recipient_details))
-        if re.search(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)", sensitive_text):
-            raise ValueError("No almacenes números completos de tarjetas. Usa un proveedor de pagos autorizado o instrucciones sin datos de tarjeta.")
+        if kind == "zelle" and currency != "USD":
+            raise ValueError("Zelle solo admite métodos configurados en USD.")
+        if re.search(r"(?<!\\d)(?:\\d[ -]?){13,19}(?!\\d)", instructions):
+            raise ValueError("No incluyas números completos de tarjetas en las instrucciones.")
+        protected_details = encrypt_payment_details(recipient_details)
         async with self._transaction() as tx:
             ident = await self._next_id("payment_methods", tx)
             await self._insert("payment_methods", {"id": ident, "name": name.strip(), "kind": kind, "currency": currency, "instructions": instructions.strip(), "recipient_label": recipient_label.strip(), "recipient_details": protected_details, "is_active": True, "created_by": admin_id, "created_at": _now()}, tx)

@@ -30,6 +30,7 @@ class Database:
                     telegram_id INTEGER PRIMARY KEY,
                     username TEXT,
                     first_name TEXT NOT NULL DEFAULT '',
+                    display_name TEXT,
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
 
@@ -141,6 +142,11 @@ class Database:
                 );
                 """
             )
+            user_columns = await db.execute("PRAGMA table_info(users)")
+            user_column_names = {row["name"] for row in await user_columns.fetchall()}
+            if "display_name" not in user_column_names:
+                await db.execute("ALTER TABLE users ADD COLUMN display_name TEXT")
+
             columns = await db.execute("PRAGMA table_info(matches)")
             column_names = {row["name"] for row in await columns.fetchall()}
             if "competition_id" not in column_names:
@@ -370,7 +376,7 @@ class Database:
         async with self.connect() as db:
             cursor = await db.execute(
                 """
-                SELECT robots.id, robots.name, robots.description, users.first_name, users.username
+                SELECT robots.id, robots.name, robots.description, users.first_name, users.display_name, users.username
                 FROM competition_robots
                 JOIN robots ON robots.id = competition_robots.robot_id
                 JOIN users ON users.telegram_id = robots.owner_telegram_id
@@ -474,6 +480,15 @@ class Database:
                 "SELECT * FROM users WHERE telegram_id = ?", (telegram_id,)
             )
             return await cursor.fetchone()
+
+    async def set_user_display_name(self, telegram_id: int, display_name: str) -> bool:
+        async with self.connect() as db:
+            cursor = await db.execute(
+                "UPDATE users SET display_name = ? WHERE telegram_id = ?",
+                (display_name, telegram_id),
+            )
+            await db.commit()
+            return cursor.rowcount > 0
 
     async def create_match(
         self, title: str, game: str, scheduled_at: str, admin_id: int,
@@ -886,7 +901,7 @@ class Database:
         async with self.connect() as db:
             cursor = await db.execute(
                 """SELECT b.id, b.match_id, b.user_id, b.robot_side, b.amount,
-                          u.first_name, u.username
+                          u.first_name, u.display_name, u.username
                    FROM bets b JOIN users u ON u.telegram_id = b.user_id
                    WHERE b.match_id = ? AND b.status = 'waiting'
                    ORDER BY b.id ASC""", (match_id,))

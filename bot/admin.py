@@ -1306,7 +1306,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         draft["step"] = "instructions"
         await callback.message.answer(
             "Paso 4 de 6: escribe las instrucciones que verá el usuario para realizar el pago. "
-            "No incluyas contraseñas, PIN ni códigos de seguridad."
+            "No incluyas números completos de tarjetas, contraseñas, PIN ni códigos de seguridad."
         )
         await callback.answer()
 
@@ -1366,7 +1366,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             draft["step"] = "recipient_details"
             await message.answer(
                 "Paso 6 de 6: escribe los datos públicos necesarios para identificar el destino del pago "
-                "(por ejemplo, banco y número de cuenta). No introduzcas CVV, PIN ni contraseñas."
+                "(por ejemplo, banco y alias o datos de transferencia no sensibles). No introduzcas números completos de tarjetas, CVV, PIN ni contraseñas."
             )
         elif step == "recipient_details":
             draft["recipient_details"] = value

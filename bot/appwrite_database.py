@@ -392,6 +392,21 @@ class AppwriteDatabase:
         users.sort(key=lambda user: (user.get("created_at") or "", int(user["telegram_id"])), reverse=True)
         return users[max(0, offset):max(0, offset) + max(1, min(limit, 50))]
 
+    async def search_users(self, term: str, limit: int = 10) -> list[dict[str, Any]]:
+        needle = term.strip().casefold()
+        if not needle:
+            return []
+        users = await self._rows("users")
+        matches = [
+            user for user in users
+            if needle in str(user.get("telegram_id", "")).casefold()
+            or needle in str(user.get("display_name") or "").casefold()
+            or needle in str(user.get("first_name") or "").casefold()
+            or needle in str(user.get("username") or "").casefold()
+        ]
+        matches.sort(key=lambda user: (user.get("created_at") or "", int(user["telegram_id"])), reverse=True)
+        return matches[:max(1, min(limit, 25))]
+
     async def count_users(self, banned_only: bool | None = None) -> int:
         users = await self._rows("users")
         if banned_only is not None:

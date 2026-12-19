@@ -1,5 +1,6 @@
 import logging
 import re
+from datetime import datetime
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.exceptions import TelegramBadRequest
@@ -26,6 +27,14 @@ async def edit_message_if_changed(message, text: str, reply_markup=None) -> bool
         if "message is not modified" in str(exc).lower():
             return False
         raise
+
+
+def parse_competition_datetime(value: str) -> datetime | None:
+    """Acepta fecha y hora local en formato YYYY-MM-DD HH:MM."""
+    try:
+        return datetime.strptime(value.strip(), "%Y-%m-%d %H:%M")
+    except (TypeError, ValueError):
+        return None
 
 
 def admin_keyboard() -> ReplyKeyboardMarkup:
@@ -378,7 +387,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         await message.answer(
             "❔ AYUDA ADMINISTRATIVA\n\n"
             "/panel — abrir el panel principal\n"
-            "/nueva_competencia Nombre | Descripción | Inicio | Fin\n"
+            "/nueva_competencia Nombre | Descripción | YYYY-MM-DD HH:MM inicio | YYYY-MM-DD HH:MM fin\n"
             "/estado_competencia ID | abierta/activa/finalizada/cancelada\n"
             "/registrar_gallo ID_TELEGRAM | Nombre | Descripción\n"
             "/inscribir_gallo ID_COMPETENCIA | ID_GALLO\n"
@@ -623,13 +632,25 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         elif step == "description":
             draft["description"] = value
             draft["step"] = "starts_at"
-            await message.answer("3/4 · Escribe la fecha de inicio.\nFormato recomendado: 2026-12-20")
+            await message.answer("3/4 · Escribe la fecha y hora de inicio (hora de Cuba).\nFormato obligatorio: 2026-12-20 18:00")
         elif step == "starts_at":
-            draft["starts_at"] = value
+            parsed_start = parse_competition_datetime(value)
+            if not parsed_start:
+                await message.answer("Formato no válido. Escribe fecha y hora como 2026-12-20 18:00 (hora de Cuba).")
+                return
+            draft["starts_at"] = parsed_start.strftime("%Y-%m-%d %H:%M")
             draft["step"] = "ends_at"
-            await message.answer("4/4 · Escribe la fecha de fin.\nFormato recomendado: 2026-12-30")
+            await message.answer("4/4 · Escribe la fecha y hora de finalización.\nFormato obligatorio: 2026-12-30 23:00")
         elif step == "ends_at":
-            draft["ends_at"] = value
+            parsed_end = parse_competition_datetime(value)
+            if not parsed_end:
+                await message.answer("Formato no válido. Escribe fecha y hora como 2026-12-30 23:00 (hora de Cuba).")
+                return
+            parsed_start = parse_competition_datetime(draft["starts_at"])
+            if parsed_end <= parsed_start:
+                await message.answer("La fecha y hora de fin debe ser posterior al inicio. Vuelve a escribir la fecha y hora de finalización.")
+                return
+            draft["ends_at"] = parsed_end.strftime("%Y-%m-%d %H:%M")
             competition_id = await db.create_competition(
                 draft["name"], draft["description"], draft["starts_at"],
                 draft["ends_at"], message.from_user.id
@@ -741,8 +762,12 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             await message.answer("⛔ No autorizado.")
             return
         if message.from_user:
-            removed = admin_match_drafts.pop(message.from_user.id, None)
-            await message.answer("Proceso cancelado." if removed else "No tienes ningún proceso en curso.")
+            removed_match = admin_match_drafts.pop(message.from_user.id, None)
+            removed_competition = admin_competition_drafts.pop(message.from_user.id, None)
+            await message.answer(
+                "Proceso cancelado." if removed_match or removed_competition
+                else "No tienes ningún proceso en curso."
+            )
     
     
     @dp.message(F.text, lambda message: bool(message.from_user and message.from_user.id in admin_match_drafts))
@@ -927,9 +952,20 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         parts = [part.strip() for part in raw.split("|", 3)]
         if len(parts) != 4 or not parts[0]:
             await message.answer(
-                "Formato:\n/nueva_competencia Nombre | Descripción | Fecha de inicio | Fecha de fin"
+                "Formato:\n/nueva_competencia Nombre | Descripción | YYYY-MM-DD HH:MM inicio | YYYY-MM-DD HH:MM fin\n"
+                "Ejemplo: /nueva_competencia Copa Nacional | Torneo virtual | 2026-12-20 18:00 | 2026-12-30 23:00"
             )
             return
+        starts_at = parse_competition_datetime(parts[2])
+        ends_at = parse_competition_datetime(parts[3])
+        if not starts_at or not ends_at:
+            await message.answer("Las fechas deben incluir hora y usar el formato YYYY-MM-DD HH:MM (hora de Cuba).")
+            return
+        if ends_at <= starts_at:
+            await message.answer("La fecha y hora de fin debe ser posterior a la de inicio.")
+            return
+        parts[2] = starts_at.strftime("%Y-%m-%d %H:%M")
+        parts[3] = ends_at.strftime("%Y-%m-%d %H:%M")
         competition_id = await db.create_competition(
             parts[0], parts[1], parts[2], parts[3], message.from_user.id
         )

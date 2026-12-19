@@ -1388,6 +1388,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             await show_payment_methods(message)
 
     @dp.message(Command("depositos"))
+    @dp.message(F.text == "💵 Depósitos")
     async def admin_deposit_requests(message: Message) -> None:
         if not is_admin(message):
             await message.answer("⛔ No autorizado.")

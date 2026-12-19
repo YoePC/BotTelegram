@@ -210,7 +210,7 @@ class Database:
         async with self.connect() as db:
             cursor = await db.execute(
                 """
-                SELECT robots.*, users.first_name, users.username
+                SELECT robots.*, users.first_name, users.display_name, users.username
                 FROM robots
                 JOIN users ON users.telegram_id = robots.owner_telegram_id
                 WHERE robots.id = ?

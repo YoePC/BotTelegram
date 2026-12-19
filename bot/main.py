@@ -88,6 +88,25 @@ class PublicInputGuard(BaseMiddleware):
         return await handler(event, data)
 
 
+class BannedUserGuard(BaseMiddleware):
+    """Impide que usuarios bloqueados utilicen mensajes o botones del bot público."""
+
+    def __init__(self, db):
+        self.db = db
+
+    async def __call__(self, handler, event, data: dict):
+        user = getattr(event, "from_user", None)
+        if user:
+            record = await self.db.get_user(user.id)
+            if record and bool(record["is_banned"]):
+                if isinstance(event, Message):
+                    await event.answer("🚫 Tu cuenta está bloqueada y no puede utilizar GalloFight.")
+                elif isinstance(event, CallbackQuery):
+                    await event.answer("Tu cuenta está bloqueada.", show_alert=True)
+                return None
+        return await handler(event, data)
+
+
 def is_public_competition(item) -> bool:
     """Solo muestra competencias abiertas o en curso en el bot público."""
     return item["status"] in ("registration", "active")
@@ -287,6 +306,8 @@ async def run_user_bot(settings, db) -> None:
     bot = Bot(token=settings.bot_token)
     dp = Dispatcher()
     dp.message.outer_middleware(PublicInputGuard())
+    dp.message.outer_middleware(BannedUserGuard(db))
+    dp.callback_query.outer_middleware(BannedUserGuard(db))
     pending_display_names: set[int] = set()
 
     async def register(message: Message) -> None:

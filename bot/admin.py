@@ -57,6 +57,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         ))
 
     admin_match_drafts: dict[int, dict[str, str]] = {}
+    admin_competition_drafts: dict[int, dict[str, str]] = {}
 
     def user_value(user, key: str, default=None):
         try:
@@ -346,7 +347,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="📋 Ver competencias", callback_data="admincompetitions")],
                 [InlineKeyboardButton(text="🏆 Historial de competencias", callback_data="admincomphistory")],
-                [InlineKeyboardButton(text="➕ Crear competencia (comando)", callback_data="admincompetitionhelp")],
+                [InlineKeyboardButton(text="➕ Crear competencia", callback_data="admincompcreate")],
             ])
         )
 
@@ -570,16 +571,83 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         await callback.message.edit_text("\n\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
         await callback.answer()
 
-    @dp.callback_query(F.data == "admincompetitionhelp")
-    async def admin_competition_help_callback(callback: CallbackQuery) -> None:
+    @dp.callback_query(F.data == "admincompcreate")
+    async def admin_competition_create_start(callback: CallbackQuery) -> None:
         if not is_admin_callback(callback):
             await callback.answer("No autorizado.", show_alert=True)
             return
+        admin_competition_drafts[callback.from_user.id] = {"step": "name"}
         await callback.message.edit_text(
-            "Para crear una competencia, envía:\n"
-            "/nueva_competencia Nombre | Descripción | Fecha de inicio | Fecha de fin"
+            "➕ CREAR COMPETENCIA\n\n1/4 · Escribe el nombre de la competencia.\n"
+            "Ejemplo: Copa Nacional\n\nUsa /cancelar para salir.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="❌ Cancelar", callback_data="admincompcreatecancel")]
+            ]),
         )
         await callback.answer()
+
+    @dp.callback_query(F.data == "admincompcreatecancel")
+    async def admin_competition_create_cancel(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        admin_competition_drafts.pop(callback.from_user.id, None)
+        await callback.message.edit_text(
+            "Creación de competencia cancelada.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="⬅️ Volver a competencias", callback_data="adminhome")]
+            ]),
+        )
+        await callback.answer()
+
+    @dp.message(F.text, lambda message: bool(message.from_user and message.from_user.id in admin_competition_drafts))
+    async def admin_competition_create_steps(message: Message) -> None:
+        if not is_admin(message) or not message.from_user:
+            return
+        draft = admin_competition_drafts.get(message.from_user.id)
+        if not draft:
+            return
+        value = (message.text or "").strip()
+        if value == "/cancelar":
+            admin_competition_drafts.pop(message.from_user.id, None)
+            await message.answer("Creación de competencia cancelada.")
+            return
+        if not value:
+            await message.answer("El dato no puede estar vacío. Inténtalo de nuevo.")
+            return
+        step = draft["step"]
+        if step == "name":
+            draft["name"] = value
+            draft["step"] = "description"
+            await message.answer("2/4 · Escribe la descripción de la competencia.")
+        elif step == "description":
+            draft["description"] = value
+            draft["step"] = "starts_at"
+            await message.answer("3/4 · Escribe la fecha de inicio.\nFormato recomendado: 2026-12-20")
+        elif step == "starts_at":
+            draft["starts_at"] = value
+            draft["step"] = "ends_at"
+            await message.answer("4/4 · Escribe la fecha de fin.\nFormato recomendado: 2026-12-30")
+        elif step == "ends_at":
+            draft["ends_at"] = value
+            competition_id = await db.create_competition(
+                draft["name"], draft["description"], draft["starts_at"],
+                draft["ends_at"], message.from_user.id
+            )
+            admin_competition_drafts.pop(message.from_user.id, None)
+            await message.answer(
+                "✅ ¡Competencia creada correctamente!\n\n"
+                f"🏆 {draft['name']}\n"
+                f"Descripción: {draft['description']}\n"
+                f"📅 Inicio: {draft['starts_at']}\n"
+                f"📅 Fin: {draft['ends_at']}\n"
+                f"ID: #{competition_id}\n\n"
+                "Las inscripciones quedaron abiertas.",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="🏆 Ver competencias", callback_data="admincompetitions")],
+                    [InlineKeyboardButton(text="🏠 Panel", callback_data="adminhome")],
+                ]),
+            )
 
     @dp.callback_query(F.data.startswith("admincompstatus:"))
     async def admin_competition_status_callback(callback: CallbackQuery) -> None:

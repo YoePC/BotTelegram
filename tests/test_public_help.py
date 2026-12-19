@@ -1,7 +1,7 @@
 import sqlite3
 import unittest
 
-from bot.main import (build_competition_matches_keyboard, build_competitions_keyboard, build_help_text, is_public_competition, is_public_match, is_public_menu_button, match_winner_label, parse_positive_callback_int)
+from bot.main import (build_raise_amount_keyboard, build_user_bets_keyboard, build_competition_matches_keyboard, build_competitions_keyboard, build_help_text, is_public_competition, is_public_match, is_public_menu_button, match_winner_label, parse_positive_callback_int)
 
 
 class PublicHelpTests(unittest.TestCase):
@@ -32,6 +32,23 @@ class PublicHelpTests(unittest.TestCase):
 
         self.assertFalse(is_public_menu_button("Hola 🐓"))
         self.assertFalse(is_public_menu_button("🏆 Competencias extra"))
+
+    def test_user_bets_keyboard_only_offers_raise_for_waiting_bets(self):
+        keyboard = build_user_bets_keyboard([
+            {"id": 1, "status": "waiting"},
+            {"id": 2, "status": "matched"},
+            {"id": 3, "status": "won"},
+        ])
+        callbacks = [button.callback_data for row in keyboard.inline_keyboard for button in row]
+        self.assertEqual(callbacks, ["betraise:1"])
+
+    def test_raise_amount_keyboard_respects_balance(self):
+        keyboard = build_raise_amount_keyboard(7, 100, 65)
+        callbacks = [button.callback_data for row in keyboard.inline_keyboard for button in row]
+        self.assertIn("betraiseto:7:110", callbacks)
+        self.assertIn("betraiseto:7:150", callbacks)
+        self.assertIn("betraiseto:7:160", callbacks)
+        self.assertNotIn("betraiseto:7:200", callbacks)
 
     def test_competitions_keyboard_selects_each_competition(self):
         keyboard = build_competitions_keyboard([

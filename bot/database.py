@@ -801,107 +801,47 @@ class Database:
         self, match_id: int, user_id: int, side: str, amount: int
     ) -> dict[str, Any]:
         import re
-
         side = side.upper()
-        if amount < 10 or amount % 10:
-            return {"status": "invalid_amount"}
-        if side not in ("A", "B"):
-            return {"status": "invalid_side"}
-
+        if amount < 10 or amount % 10: return {"status": "invalid_amount"}
+        if side not in ("A", "B"): return {"status": "invalid_side"}
         async with self.connect() as db:
             await db.execute("BEGIN IMMEDIATE")
             cursor = await db.execute(
-                """
-                SELECT m.title, m.status, m.scheduled_at, c.status AS competition_status
-                FROM matches AS m
-                LEFT JOIN competitions AS c ON c.id = m.competition_id
-                WHERE m.id = ?
-                """,
-                (match_id,),
-            )
+                """SELECT m.title, m.status, m.scheduled_at, c.status AS competition_status
+                   FROM matches m LEFT JOIN competitions c ON c.id = m.competition_id
+                   WHERE m.id = ?""", (match_id,))
             match = await cursor.fetchone()
             if not match:
                 await db.rollback()
                 return {"status": "match_not_found"}
-            if (
-                match["status"] != "scheduled"
-                or not is_betting_time_open(match["scheduled_at"])
-                or match["competition_status"] not in (None, "registration")
-            ):
+            if match["status"] != "scheduled" or not is_betting_time_open(match["scheduled_at"]) or match["competition_status"] not in (None, "registration"):
                 await db.rollback()
                 return {"status": "betting_closed"}
-
-            participants = re.split(
-                r"\s+vs\.?\s+", match["title"], maxsplit=1, flags=re.IGNORECASE
-            )
-            if len(participants) != 2:
+            if len(re.split(r"\s+vs\.?\s+", match["title"], maxsplit=1, flags=re.I)) != 2:
                 await db.rollback()
                 return {"status": "invalid_match_title"}
-            cursor = await db.execute(
-                "SELECT id FROM bets WHERE match_id = ? AND user_id = ?",
-                (match_id, user_id),
-            )
+            cursor = await db.execute("SELECT id FROM bets WHERE match_id = ? AND user_id = ?", (match_id, user_id))
             if await cursor.fetchone():
                 await db.rollback()
                 return {"status": "already_bet"}
-
-            cursor = await db.execute(
-                "SELECT balance FROM wallets WHERE telegram_id = ?", (user_id,)
-            )
+            cursor = await db.execute("SELECT balance FROM wallets WHERE telegram_id = ?", (user_id,))
             wallet = await cursor.fetchone()
             if not wallet or wallet["balance"] < amount:
                 await db.rollback()
                 return {"status": "insufficient_balance"}
-
-            cursor = await db.execute(
-                """
-                SELECT * FROM bets
-                WHERE match_id = ? AND robot_side != ? AND amount = ? AND status = 'waiting'
-                ORDER BY id ASC LIMIT 1
-                """,
-                (match_id, side, amount),
-            )
-            opponent = await cursor.fetchone()
-
             await db.execute(
-                """
-                UPDATE wallets
-                SET balance = balance - ?,
-                    depleted_at = CASE WHEN balance - ? = 0 THEN CURRENT_TIMESTAMP ELSE depleted_at END
-                WHERE telegram_id = ?
-                """,
-                (amount, amount, user_id),
-            )
+                """UPDATE wallets SET balance = balance - ?,
+                   depleted_at = CASE WHEN balance - ? = 0 THEN CURRENT_TIMESTAMP ELSE depleted_at END
+                   WHERE telegram_id = ?""", (amount, amount, user_id))
             await db.execute(
                 "INSERT INTO wallet_transactions (user_id, amount, kind, details) VALUES (?, ?, 'bet_lock', ?)",
-                (user_id, -amount, f"Apuesta en combate #{match_id}"),
-            )
+                (user_id, -amount, f"Apuesta en Tope #{match_id}"))
             cursor = await db.execute(
                 "INSERT INTO bets (match_id, user_id, robot_side, amount) VALUES (?, ?, ?, ?)",
-                (match_id, user_id, side, amount),
-            )
+                (match_id, user_id, side, amount))
             bet_id = int(cursor.lastrowid)
-
-            if opponent:
-                await db.execute(
-                    "UPDATE bets SET status = 'matched', opponent_bet_id = ? WHERE id = ?",
-                    (bet_id, opponent["id"]),
-                )
-                await db.execute(
-                    "UPDATE bets SET status = 'matched', opponent_bet_id = ? WHERE id = ?",
-                    (opponent["id"], bet_id),
-                )
-                status = "matched"
-                opponent_user_id = opponent["user_id"]
-            else:
-                status = "waiting"
-                opponent_user_id = None
-
             await db.commit()
-            return {
-                "status": status, "bet_id": bet_id, "opponent_user_id": opponent_user_id,
-                "amount": amount, "side": side,
-            }
+            return {"status": "waiting", "bet_id": bet_id, "opponent_user_id": None, "amount": amount, "side": side}
 
     async def raise_bet(self, bet_id: int, user_id: int, new_amount: int) -> dict[str, Any]:
         """Aumenta una apuesta pendiente cobrando solo la diferencia."""

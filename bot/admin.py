@@ -84,6 +84,8 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
                 InlineKeyboardButton(text=f"🏆 Competencias ({len(competitions)})", callback_data="admincompetitions"),
             ],
             [InlineKeyboardButton(text="📊 Comisiones", callback_data="admincomm")],
+            [InlineKeyboardButton(text="📚 Historial de Topes", callback_data="adminmatchhistory")],
+            [InlineKeyboardButton(text="🏆 Historial de competencias", callback_data="admincomphistory")],
             [InlineKeyboardButton(text=f"👥 Usuarios ({total_users}) · 🚫 Baneados ({banned_users})", callback_data="adminusers:all:0")],
             [InlineKeyboardButton(text="🔄 Actualizar", callback_data="adminhome")],
         ]
@@ -127,6 +129,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
                 [InlineKeyboardButton(text="🗓 Programados", callback_data="adminmatches:scheduled")],
                 [InlineKeyboardButton(text="🔴 En vivo", callback_data="adminmatches:live")],
                 [InlineKeyboardButton(text="🏁 Finalizados", callback_data="adminmatches:finished")],
+                [InlineKeyboardButton(text="📚 Historial completo", callback_data="adminmatchhistory")],
                 [InlineKeyboardButton(text="➕ Crear Tope", callback_data="admincreate")],
             ])
         )
@@ -342,6 +345,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             "🏆 GESTIÓN DE COMPETENCIAS",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="📋 Ver competencias", callback_data="admincompetitions")],
+                [InlineKeyboardButton(text="🏆 Historial de competencias", callback_data="admincomphistory")],
                 [InlineKeyboardButton(text="➕ Crear competencia (comando)", callback_data="admincompetitionhelp")],
             ])
         )
@@ -489,6 +493,63 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             for item in selected[:35]:
                 body.append(f"#{item['id']} · {item['title']}\n🌎 {item['game']} · 📅 {item['scheduled_at']}")
         await callback.message.edit_text("\n".join(body), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        await callback.answer()
+
+    @dp.callback_query(F.data == "adminmatchhistory")
+    async def admin_match_history_callback(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        matches = await db.list_matches(limit=1000, include_all=True)
+        matches.sort(key=lambda item: (item["scheduled_at"], int(item["id"])), reverse=True)
+        lines = ["📚 HISTORIAL DE TOPES", ""]
+        if not matches:
+            lines.append("Todavía no hay Topes registrados.")
+        else:
+            for item in matches:
+                state = {"scheduled": "Programado", "live": "En vivo", "finished": "Finalizado", "cancelled": "Cancelado"}.get(item["status"], item["status"])
+                lines.append(
+                    f"🐓 {item['title']}\n"
+                    f"Estado: {state} · 🌎 {item['game']}\n"
+                    f"📅 {item['scheduled_at']}"
+                )
+        await edit_message_if_changed(
+            callback.message, "\n\n".join(lines),
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="⬅️ Volver al panel", callback_data="adminhome")]
+            ]),
+        )
+        await callback.answer()
+
+    @dp.callback_query(F.data == "admincomphistory")
+    async def admin_competition_history_callback(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        competitions = await db.list_competitions(include_all=True)
+        lines = ["🏆 HISTORIAL DE COMPETENCIAS", ""]
+        if not competitions:
+            lines.append("Todavía no hay competencias registradas.")
+        else:
+            for item in competitions:
+                state = {
+                    "registration": "Inscripciones abiertas",
+                    "active": "En curso",
+                    "finished": "Finalizada",
+                    "cancelled": "Cancelada",
+                }.get(item["status"], item["status"])
+                lines.append(
+                    f"🏆 {item['name']}\n"
+                    f"Estado: {state}\n"
+                    f"📅 Inicio: {item['starts_at'] or 'Por anunciar'} · "
+                    f"Fin: {item['ends_at'] or 'Por anunciar'}"
+                )
+        await edit_message_if_changed(
+            callback.message, "\n\n".join(lines),
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="⬅️ Volver al panel", callback_data="adminhome")]
+            ]),
+        )
         await callback.answer()
 
     @dp.callback_query(F.data == "admincompetitions")

@@ -98,7 +98,11 @@ class BannedUserGuard(BaseMiddleware):
         user = getattr(event, "from_user", None)
         if user:
             record = await self.db.get_user(user.id)
-            if record and bool(record["is_banned"]):
+            try:
+                is_banned = bool(record["is_banned"]) if record else False
+            except (KeyError, IndexError):
+                is_banned = False
+            if is_banned:
                 if isinstance(event, Message):
                     await event.answer("🚫 Tu cuenta está bloqueada y no puede utilizar GalloFight.")
                 elif isinstance(event, CallbackQuery):

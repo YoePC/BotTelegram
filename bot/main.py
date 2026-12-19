@@ -86,6 +86,36 @@ class PublicInputGuard(BaseMiddleware):
         return await handler(event, data)
 
 
+def build_competitions_keyboard(items: list[dict]) -> InlineKeyboardMarkup:
+    """Crea botones para abrir cada competencia desde el menú público."""
+    rows = [
+        [InlineKeyboardButton(
+            text=f"🏆 {item['name']}",
+            callback_data=f"compview:{item['id']}",
+        )]
+        for item in items
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def build_competition_matches_keyboard(items: list[dict], competition_id: int) -> InlineKeyboardMarkup | None:
+    """Ofrece apostar en los Topes programados y consultar la clasificación."""
+    rows = [
+        [InlineKeyboardButton(
+            text=f"🎯 Apostar: {item['title']}",
+            callback_data=f"betmatch:{item['id']}",
+        )]
+        for item in items if item["status"] == "scheduled"
+    ]
+    rows.append([
+        InlineKeyboardButton(
+            text="📊 Ver clasificación",
+            callback_data=f"standings:{competition_id}",
+        )
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+
+
 def main_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
@@ -410,15 +440,75 @@ async def run_user_bot(settings, db) -> None:
             await message.answer("🏆 Todavía no hay competencias abiertas o activas.")
             return
         labels = {"registration": "📝 Inscripciones abiertas", "active": "🔴 En curso"}
-        lines = ["🏆 COMPETENCIAS"]
+        lines = ["🏆 COMPETENCIAS", "", "Selecciona una competencia para consultar sus Topes y apostar."]
         for item in items:
             lines.append(
-                f"\n#{item['id']} — {item['name']}\n"
-                f"Estado: {labels.get(item['status'], item['status'])}\n"
-                f"Inicio: {item['starts_at'] or 'Por anunciar'}"
+                f"\n#{item['id']} — {item['name']} | "
+                f"{labels.get(item['status'], item['status'])}"
             )
-        lines.append("\nUsa /competencia ID para ver los detalles.")
-        await message.answer("\n".join(lines))
+        await message.answer(
+            "\n".join(lines),
+            reply_markup=build_competitions_keyboard(items),
+        )
+
+    @dp.callback_query(F.data.startswith("compview:"))
+    async def competition_view_callback(callback: CallbackQuery) -> None:
+        if not callback.message or not callback.data:
+            await callback.answer()
+            return
+        parts = callback.data.split(":")
+        competition_id = parse_positive_callback_int(parts[1]) if len(parts) == 2 else None
+        if competition_id is None:
+            await callback.answer("Solicitud no válida.", show_alert=True)
+            return
+
+        competition = await db.get_competition(competition_id)
+        if not competition:
+            await callback.answer("La competencia ya no existe.", show_alert=True)
+            return
+
+        labels = {
+            "registration": "Inscripciones abiertas",
+            "active": "En curso",
+            "finished": "Finalizada",
+            "cancelled": "Cancelada",
+        }
+        participants = await db.list_competition_robots(competition_id)
+        matches = await db.list_competition_matches(competition_id)
+        lines = [
+            f"🏆 {competition['name']} (#{competition['id']})",
+            competition["description"] or "Sin descripción.",
+            f"Estado: {labels.get(competition['status'], competition['status'])}",
+            f"Inicio: {competition['starts_at'] or 'Por anunciar'}",
+            f"Fin: {competition['ends_at'] or 'Por anunciar'}",
+            f"Gallos inscritos: {len(participants)}",
+            "",
+            "🐓 TOPES DE ESTA COMPETENCIA",
+        ]
+
+        if not matches:
+            lines.append("Todavía no hay Topes asociados a esta competencia.")
+        else:
+            for item in matches:
+                if item["status"] == "finished":
+                    state = f"🏁 Finalizado | Ganador: {item.get('winner') or 'Pendiente'}"
+                elif item["status"] == "live":
+                    state = "🔴 En vivo"
+                else:
+                    state = "🗓 Programado"
+                lines.append(
+                    f"\n#{item['id']} — {item['title']}\n"
+                    f"País: {item['game']}\n"
+                    f"Fecha: {item['scheduled_at']}\n{state}"
+                )
+
+        if any(item["status"] == "scheduled" for item in matches):
+            lines.append("\nSelecciona un Tope para elegir el Gallo y la cantidad de puntos.")
+        await callback.message.answer(
+            "\n".join(lines),
+            reply_markup=build_competition_matches_keyboard(matches, competition_id),
+        )
+        await callback.answer()
 
     @dp.message(Command("competencia"))
     async def competition_detail(message: Message) -> None:

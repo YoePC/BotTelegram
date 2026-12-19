@@ -24,7 +24,7 @@ TABLES = (
     "users", "matches", "streams", "results", "audit_logs", "competitions",
     "robots", "competition_robots", "wallets", "bets",
     "wallet_transactions", "bet_commissions", "payment_methods", "deposit_requests",
-
+)
 
 # Columnas de negocio válidas. Appwrite también devuelve metadatos de fila
 # (por ejemplo, "id" y "sequence") que nunca deben reenviarse como columnas.

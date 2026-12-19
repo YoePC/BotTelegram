@@ -139,6 +139,18 @@ def build_competition_matches_keyboard(
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
+def build_open_bets_keyboard(items: list[dict]) -> InlineKeyboardMarkup | None:
+    """Un botón independiente para aceptar cada apuesta publicada."""
+    rows = []
+    for item in items:
+        owner = item.get("first_name") or (f"@{item['username']}" if item.get("username") else f"Usuario {item['user_id']}")
+        rows.append([InlineKeyboardButton(
+            text=f"⚔️ Ir en contra — {str(owner)[:16]} | {item['amount']} pts",
+            callback_data=f"betaccept:{item['id']}",
+        )])
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+
+
 def build_user_bets_keyboard(items: list[dict]) -> InlineKeyboardMarkup | None:
     """Ofrece un botón independiente para subir la apuesta de cada Tope pendiente."""
     rows = []
@@ -321,14 +333,6 @@ async def run_user_bot(settings, db) -> None:
         status = outcome["status"]
         if status == "waiting":
             response = f"⏳ Tu apuesta de {amount} puntos quedó esperando un rival."
-        elif status == "matched":
-            response = f"🤝 ¡Apuesta emparejada! {amount} puntos por cada lado. Espera el resultado oficial."
-            opponent_id = outcome.get("opponent_user_id")
-            if opponent_id:
-                try:
-                    await callback.bot.send_message(opponent_id, f"🤝 Tu apuesta del Tope {match_id} encontró rival.")
-                except Exception:
-                    logger.warning("No se pudo notificar al usuario %s", opponent_id)
         else:
             errors = {
                 "invalid_amount": "Importe no válido.",
@@ -490,20 +494,7 @@ async def run_user_bot(settings, db) -> None:
         if status in ("waiting", "matched"):
             await callback.answer("Apuesta actualizada.", show_alert=True)
             if callback.message:
-                if status == "matched":
-                    await callback.message.answer(
-                        f"🤝 ¡Tu apuesta quedó emparejada por {new_amount} puntos! "
-                        "Los puntos quedan bloqueados hasta el resultado oficial."
-                    )
-                    opponent_id = outcome.get("opponent_user_id")
-                    if opponent_id:
-                        try:
-                            await callback.bot.send_message(
-                                opponent_id, f"🤝 Tu apuesta encontró rival por {new_amount} puntos."
-                            )
-                        except Exception:
-                            logger.warning("No se pudo notificar al usuario %s", opponent_id)
-                else:
+                if status == "waiting":
                     await callback.message.answer(
                         f"⬆️ Apuesta aumentada de {outcome['old_amount']} a {new_amount} puntos. "
                         f"Se descontaron {outcome['difference']} puntos adicionales."
@@ -521,6 +512,8 @@ async def run_user_bot(settings, db) -> None:
 
     @dp.message(Command("mercado"))
     async def bet_market(message: Message) -> None:
+        if not message.from_user:
+            return
         await register(message)
         raw = (message.text or "").partition(" ")[2].strip()
         try:
@@ -532,22 +525,63 @@ async def run_user_bot(settings, db) -> None:
         if not match:
             await message.answer(f"No existe el Tope #{match_id}.")
             return
-        market = await db.get_bet_market(match_id)
-        lines = [
-            f"🎯 APUESTAS DISPONIBLES — Tope #{match_id}",
-            match["title"],
-            "A = primer Gallo | B = segundo Gallo",
-        ]
-        if not market:
+        if (match["status"] != "scheduled"
+            or match["competition_status"] not in (None, "registration")
+            or not is_betting_time_open(match["scheduled_at"])):
+            await message.answer("Este Tope ya no acepta apuestas.")
+            return
+        offers = await db.list_open_bets(match_id)
+        lines = [f"🎯 APUESTAS DISPONIBLES — Tope #{match_id}", match["title"],
+                 "A = primer Gallo | B = segundo Gallo", ""]
+        if not offers:
             lines.append("Todavía no hay apuestas esperando rival.")
         else:
-            for item in market:
-                lines.append(
-                    f"Gallo {item['robot_side']} — {item['amount']} puntos: "
-                    f"{item['total']} apuesta(s) esperando"
+            for item in offers:
+                owner = item.get("first_name") or (f"@{item['username']}" if item.get("username") else f"Usuario {item['user_id']}")
+                lines.append(f"#{item['id']} — {owner}: Gallo {item['robot_side']} | {item['amount']} puntos")
+            lines.append("Pulsa «Ir en contra» para aceptar una apuesta concreta.")
+        lines.append(f"Para crear tu apuesta: /apostar {match_id} | A/B | PUNTOS")
+        await message.answer("\\n".join(lines), reply_markup=build_open_bets_keyboard(offers))
+
+    @dp.callback_query(F.data.startswith("betaccept:"))
+    async def accept_open_bet(callback: CallbackQuery) -> None:
+        if not callback.from_user or not callback.data:
+            await callback.answer()
+            return
+        parts = callback.data.split(":")
+        bet_id = parse_positive_callback_int(parts[1]) if len(parts) == 2 else None
+        if bet_id is None:
+            await callback.answer("Solicitud no válida.", show_alert=True)
+            return
+        outcome = await db.accept_bet(bet_id, callback.from_user.id)
+        status = outcome["status"]
+        if status == "matched":
+            await callback.answer("¡Apuesta aceptada!", show_alert=True)
+            if callback.message:
+                await callback.message.answer(
+                    f"🤝 Has ido en contra de la apuesta #{bet_id}. "
+                    f"Elegiste el Gallo {outcome['side']} y bloqueaste {outcome['amount']} puntos."
                 )
-        lines.append(f"\nPara apostar: /apostar {match_id} | A/B | PUNTOS")
-        await message.answer("\n".join(lines))
+            opponent_id = outcome.get("opponent_user_id")
+            if opponent_id:
+                try:
+                    await callback.bot.send_message(
+                        opponent_id,
+                        f"🤝 Tu apuesta del Tope #{outcome['match_id']} fue aceptada. "
+                        f"Tu rival tomó el Gallo {outcome['side']} por {outcome['amount']} puntos."
+                    )
+                except Exception:
+                    logger.warning("No se pudo notificar al usuario %s", opponent_id)
+        else:
+            messages = {
+                "bet_not_found": "Esa apuesta ya no existe.",
+                "not_available": "Esa apuesta ya fue aceptada o no está disponible.",
+                "own_bet": "No puedes ir en contra de tu propia apuesta.",
+                "betting_closed": "Las apuestas de este Tope están cerradas.",
+                "already_bet": "Ya tienes una apuesta en este Tope.",
+                "insufficient_balance": "No tienes puntos suficientes para aceptar esta apuesta.",
+            }
+            await callback.answer(messages.get(status, "No se pudo aceptar la apuesta."), show_alert=True)
 
     @dp.message(Command("apostar"))
     async def place_bet(message: Message) -> None:
@@ -569,24 +603,9 @@ async def run_user_bot(settings, db) -> None:
         status = outcome["status"]
         if status == "waiting":
             await message.answer(
-                f"⏳ Tu apuesta de {amount} puntos por el Gallo {parts[1].upper()} quedó esperando rival.\n"
-                f"Consulta el mercado con /mercado {match_id}."
+                f"⏳ Tu apuesta de {amount} puntos por el Gallo {parts[1].upper()} quedó publicada. "
+                f"Para encontrar rival, espera a que otro usuario pulse «Ir en contra» en /mercado {match_id}."
             )
-        elif status == "matched":
-            await message.answer(
-                f"🤝 ¡Apuesta emparejada! Encontramos un rival por {amount} puntos.\n"
-                "Los puntos quedan bloqueados hasta el resultado oficial."
-            )
-            opponent_id = outcome.get("opponent_user_id")
-            if opponent_id:
-                try:
-                    await message.bot.send_message(
-                        opponent_id,
-                        f"🤝 Tu apuesta del Tope #{match_id} encontró rival. "
-                        "Los puntos quedan bloqueados hasta el resultado oficial."
-                    )
-                except Exception:
-                    logger.warning("No se pudo notificar al usuario %s", opponent_id)
         else:
             messages = {
                 "invalid_amount": "La apuesta mínima es 10 puntos y debe ser múltiplo de 10.",

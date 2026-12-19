@@ -42,7 +42,7 @@ def admin_keyboard() -> ReplyKeyboardMarkup:
         keyboard=[
             [KeyboardButton(text="🏠 Inicio"), KeyboardButton(text="📋 Topes")],
             [KeyboardButton(text="🏆 Competencias"), KeyboardButton(text="📊 Comisiones")],
-            [KeyboardButton(text="👥 Usuarios")],
+            [KeyboardButton(text="👥 Usuarios"), KeyboardButton(text="💳 Métodos de pago")],
             [KeyboardButton(text="➕ Crear Tope"), KeyboardButton(text="❔ Ayuda")],
         ],
         resize_keyboard=True,
@@ -1149,54 +1149,202 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             )
     
 
+    payment_method_drafts: dict[int, dict[str, str]] = {}
+
+    async def show_payment_methods(target, edit: bool = False) -> None:
+        methods = await db.list_payment_methods()
+        lines = ["💳 MÉTODOS DE PAGO", ""]
+        rows = [[InlineKeyboardButton(text="➕ Agregar método", callback_data="paymethod:add")]]
+        if not methods:
+            lines.append("Todavía no has agregado métodos.")
+        for item in methods:
+            active = bool(item["is_active"])
+            lines.append(
+                f"#{item['id']} · {item['name']}\n"
+                f"Tipo: {item['kind']} · Moneda: {item['currency']}\n"
+                f"Estado: {'🟢 Activo' if active else '⚪ Inactivo'}"
+            )
+            rows.append([InlineKeyboardButton(
+                text=f"{'🔴 Desactivar' if active else '🟢 Activar'} · {item['name'][:25]} ({item['currency']})",
+                callback_data=f"paymethod:toggle:{item['id']}:{'0' if active else '1'}",
+            )])
+        rows.append([InlineKeyboardButton(text="🔄 Actualizar", callback_data="paymethod:list")])
+        markup = InlineKeyboardMarkup(inline_keyboard=rows)
+        text_value = "\n\n".join(lines)
+        if edit and hasattr(target, "message"):
+            await edit_message_if_changed(target.message, text_value, reply_markup=markup)
+        elif edit:
+            await edit_message_if_changed(target, text_value, reply_markup=markup)
+        else:
+            await target.answer(text_value, reply_markup=markup)
+
+    async def ask_payment_method_field(message: Message, admin_id: int, field: str, prompt: str) -> None:
+        payment_method_drafts[admin_id]["step"] = field
+        await message.answer(prompt + "\n\nEscribe /cancelar para abandonar el registro.")
+
     @dp.message(Command("metodos"))
+    @dp.message(F.text == "💳 Métodos de pago")
     async def admin_payment_methods(message: Message) -> None:
         if not is_admin(message):
             await message.answer("⛔ No autorizado.")
             return
-        methods = await db.list_payment_methods()
-        if not methods:
-            await message.answer("💳 Aún no hay métodos.\n/metodo_add Nombre | tipo | moneda | instrucciones | titular | datos\nTipos: transferencia, tarjeta, billetera, otro. Monedas: USD, DOP, CUP.")
+        await show_payment_methods(message)
+
+    @dp.callback_query(F.data == "paymethod:list")
+    async def payment_methods_refresh(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
             return
-        lines = ["💳 MÉTODOS DE PAGO"]
-        for item in methods:
-            active = "ACTIVO" if item["is_active"] else "INACTIVO"
-            lines.append(f"\n#{item['id']} · {item['name']} · {item['currency']} · {active}\nTipo: {item['kind']}\nInstrucciones: {item['instructions']}\nTitular: {item['recipient_label'] or 'No indicado'}\nDatos receptor: {item['recipient_details'] or 'No indicados'}")
-        lines.append("\nActivar/desactivar: /metodo_estado ID activo|inactivo")
-        await message.answer("\n".join(lines))
+        await show_payment_methods(callback, edit=True)
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("paymethod:toggle:"))
+    async def payment_method_toggle(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        try:
+            _, _, raw_id, raw_active = callback.data.split(":")
+            method_id, active = int(raw_id), raw_active == "1"
+        except (ValueError, AttributeError):
+            await callback.answer("Datos no válidos.", show_alert=True)
+            return
+        changed = await db.set_payment_method_active(method_id, active, callback.from_user.id)
+        if not changed:
+            await callback.answer("No existe ese método.", show_alert=True)
+            return
+        await show_payment_methods(callback, edit=True)
+        await callback.answer("Método activado." if active else "Método desactivado.")
+
+    @dp.callback_query(F.data == "paymethod:add")
+    async def payment_method_add_start(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        payment_method_drafts[callback.from_user.id] = {}
+        await callback.message.answer(
+            "➕ NUEVO MÉTODO DE PAGO\n\n"
+            "Paso 1 de 6: escribe un nombre corto para identificarlo.\n"
+            "Ejemplo: Transferencia Banco Popular"
+        )
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("paymethod:kind:"))
+    async def payment_method_choose_kind(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        draft = payment_method_drafts.get(callback.from_user.id)
+        kind = callback.data.rsplit(":", 1)[-1]
+        if not draft or draft.get("step") != "kind" or kind not in {"transferencia", "tarjeta", "billetera", "otro"}:
+            await callback.answer("Este registro expiró. Inicia de nuevo.", show_alert=True)
+            return
+        draft["kind"] = kind
+        draft["step"] = "currency"
+        await callback.message.answer(
+            "Paso 3 de 6: selecciona la moneda:",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="USD · Dólar", callback_data="paymethod:currency:USD")],
+                [InlineKeyboardButton(text="DOP · Peso dominicano", callback_data="paymethod:currency:DOP")],
+                [InlineKeyboardButton(text="CUP · Peso cubano", callback_data="paymethod:currency:CUP")],
+            ])
+        )
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("paymethod:currency:"))
+    async def payment_method_choose_currency(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        draft = payment_method_drafts.get(callback.from_user.id)
+        currency = callback.data.rsplit(":", 1)[-1]
+        if not draft or draft.get("step") != "currency" or currency not in {"USD", "DOP", "CUP"}:
+            await callback.answer("Este registro expiró. Inicia de nuevo.", show_alert=True)
+            return
+        draft["currency"] = currency
+        draft["step"] = "instructions"
+        await callback.message.answer(
+            "Paso 4 de 6: escribe las instrucciones que verá el usuario para realizar el pago. "
+            "No incluyas contraseñas, PIN ni códigos de seguridad."
+        )
+        await callback.answer()
 
     @dp.message(Command("metodo_add"))
-    async def admin_add_payment_method(message: Message) -> None:
+    async def admin_add_payment_method_legacy(message: Message) -> None:
         if not is_admin(message):
             await message.answer("⛔ No autorizado.")
             return
-        parts = [part.strip() for part in (message.text or "").partition(" ")[2].split("|")]
-        if len(parts) != 6 or any(not part for part in parts):
-            await message.answer("Formato: /metodo_add Nombre | tipo | moneda | instrucciones | titular | datos")
-            return
-        name, kind, currency, instructions, recipient_label, recipient_details = parts
-        try:
-            ident = await db.create_payment_method(name, kind.lower(), currency.upper(), instructions, recipient_label, recipient_details, message.from_user.id)
-        except ValueError as exc:
-            await message.answer(str(exc))
-            return
-        await message.answer(f"✅ Método #{ident} creado en {currency.upper()}.")
+        await message.answer(
+            "Para evitar errores, ahora se registra desde el asistente: pulsa «💳 Métodos de pago» "
+            "y después «Agregar método»."
+        )
 
     @dp.message(Command("metodo_estado"))
-    async def admin_toggle_payment_method(message: Message) -> None:
+    async def admin_toggle_payment_method_legacy(message: Message) -> None:
         if not is_admin(message):
             await message.answer("⛔ No autorizado.")
             return
-        parts = (message.text or "").partition(" ")[2].split()
-        if len(parts) != 2 or not parts[0].isascii() or not parts[0].isdecimal():
-            await message.answer("Uso: /metodo_estado ID activo|inactivo")
+        await message.answer("Usa «💳 Métodos de pago» y pulsa Activar o Desactivar junto al método.")
+
+    @dp.message(F.text)
+    async def payment_method_wizard_text(message: Message) -> None:
+        if not is_admin(message) or not message.from_user:
             return
-        state = parts[1].lower()
-        if state not in {"activo", "inactivo"}:
-            await message.answer("El estado debe ser activo o inactivo.")
+        admin_id = message.from_user.id
+        draft = payment_method_drafts.get(admin_id)
+        if not draft:
             return
-        ok = await db.set_payment_method_active(int(parts[0]), state == "activo", message.from_user.id)
-        await message.answer("✅ Estado actualizado." if ok else "No existe ese método.")
+        value = (message.text or "").strip()
+        if value == "/cancelar":
+            payment_method_drafts.pop(admin_id, None)
+            await message.answer("Registro de método cancelado.")
+            return
+        step = draft.get("step", "name")
+        limits = {"name": 100, "instructions": 2000, "recipient_label": 120, "recipient_details": 2000}
+        if step in limits and (not value or len(value) > limits[step]):
+            await message.answer(f"El dato es obligatorio y no puede superar {limits[step]} caracteres. Inténtalo otra vez.")
+            return
+        if step == "name":
+            draft["name"] = value
+            draft["step"] = "kind"
+            await message.answer(
+                "Paso 2 de 6: selecciona el tipo de método:",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="🏦 Transferencia", callback_data="paymethod:kind:transferencia")],
+                    [InlineKeyboardButton(text="💳 Tarjeta", callback_data="paymethod:kind:tarjeta")],
+                    [InlineKeyboardButton(text="👛 Billetera", callback_data="paymethod:kind:billetera")],
+                    [InlineKeyboardButton(text="➕ Otro", callback_data="paymethod:kind:otro")],
+                ])
+            )
+        elif step == "instructions":
+            draft["instructions"] = value
+            draft["step"] = "recipient_label"
+            await message.answer("Paso 5 de 6: escribe el nombre del titular o destinatario (máximo 120 caracteres).")
+        elif step == "recipient_label":
+            draft["recipient_label"] = value
+            draft["step"] = "recipient_details"
+            await message.answer(
+                "Paso 6 de 6: escribe los datos públicos necesarios para identificar el destino del pago "
+                "(por ejemplo, banco y número de cuenta). No introduzcas CVV, PIN ni contraseñas."
+            )
+        elif step == "recipient_details":
+            draft["recipient_details"] = value
+            try:
+                ident = await db.create_payment_method(
+                    draft["name"], draft["kind"], draft["currency"], draft["instructions"],
+                    draft["recipient_label"], draft["recipient_details"], admin_id,
+                )
+            except (ValueError, TypeError) as exc:
+                payment_method_drafts.pop(admin_id, None)
+                await message.answer(f"No se pudo guardar el método: {exc}")
+                return
+            payment_method_drafts.pop(admin_id, None)
+            await message.answer(
+                f"✅ Método #{ident} creado y activado.\n"
+                f"Nombre: {draft['name']}\nTipo: {draft['kind']}\nMoneda: {draft['currency']}\n\n"
+                "Recuerda que registrar un método no verifica automáticamente los pagos."
+            )
+            await show_payment_methods(message)
 
     logger.info("Bot administrativo iniciado.")
     try:

@@ -127,7 +127,7 @@ def build_competition_matches_keyboard(
             )]
             for item in items
             if item["status"] == "scheduled"
-            and is_betting_time_open(item.get("scheduled_at"))
+            and is_betting_time_open(item["scheduled_at"])
         ]
     rows.append([
         InlineKeyboardButton(

@@ -123,6 +123,34 @@ SCHEMA: dict[str, list[tuple[str, str, bool, int | None]]] = {
 }
 
 
+# Índices para los filtros más frecuentes del backend. Appwrite los procesa
+# de forma asíncrona; crear un índice existente produce conflicto (409).
+INDEXES: dict[str, list[tuple[str, list[str]]]] = {
+    "robots": [("owner_telegram_id_idx", ["owner_telegram_id"])],
+    "competition_robots": [("competition_id_idx", ["competition_id"])],
+    "bets": [
+        ("match_id_idx", ["match_id"]),
+        ("user_id_idx", ["user_id"]),
+    ],
+}
+
+
+def create_index_if_missing(service: TablesDB, table_id: str, key: str, columns: list[str]) -> None:
+    try:
+        service.create_index(
+            database_id=DATABASE_ID,
+            table_id=table_id,
+            key=key,
+            type="key",
+            columns=columns,
+        )
+        print(f"    [OK] Índice creado: {key}")
+    except AppwriteException as error:
+        if not is_conflict(error):
+            raise
+        print(f"    [EXISTE/PROCESANDO] Índice: {key}")
+
+
 def is_conflict(error: AppwriteException) -> bool:
     return getattr(error, "code", None) == 409
 
@@ -204,6 +232,8 @@ def main() -> None:
             create_column_if_missing(
                 service, table_id, key, kind, required, size
             )
+        for index_key, index_columns in INDEXES.get(table_id, []):
+            create_index_if_missing(service, table_id, index_key, index_columns)
 
     print("\nEsquema inicial preparado.")
     print("Nota: este paso NO migra datos ni cambia el almacenamiento del bot.")

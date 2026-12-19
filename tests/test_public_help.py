@@ -1,7 +1,7 @@
 import sqlite3
 import unittest
 
-from bot.main import (build_raise_amount_keyboard, build_user_bets_keyboard, build_competition_matches_keyboard, build_competitions_keyboard, build_help_text, is_public_competition, is_public_match, is_public_menu_button, match_winner_label, parse_positive_callback_int)
+from bot.main import (build_raise_amount_keyboard, build_user_bets_keyboard, get_current_user_bets, get_user_bet_history, build_competition_matches_keyboard, build_competitions_keyboard, build_help_text, is_public_competition, is_public_match, is_public_menu_button, match_winner_label, parse_positive_callback_int)
 
 
 class PublicHelpTests(unittest.TestCase):
@@ -24,7 +24,7 @@ class PublicHelpTests(unittest.TestCase):
             "🏆 Competencias", "🐓 Topes", "📺 Transmisiones",
             "🏁 Resultados", "🐓 Mis Gallos", "👤 Mi perfil",
             "📊 Clasificación", "🏅 Ranking general", "💰 Mi saldo",
-            "🎟 Mis apuestas", "ℹ️ Ayuda",
+            "🎟 Mis apuestas", "📜 Historial de apuestas", "ℹ️ Ayuda",
         )
         for button_text in menu_buttons:
             with self.subTest(button=button_text):
@@ -45,6 +45,18 @@ class PublicHelpTests(unittest.TestCase):
         self.assertIn("Copa Norte", buttons[0].text)
         self.assertIn("Tope #11", buttons[1].text)
         self.assertIn("Copa Sur", buttons[1].text)
+
+    def test_current_bets_and_history_are_separated(self):
+        items = [
+            {"id": 1, "status": "waiting"},
+            {"id": 2, "status": "matched"},
+            {"id": 3, "status": "won"},
+            {"id": 4, "status": "lost"},
+            {"id": 5, "status": "refunded"},
+            {"id": 6, "status": "cancelled"},
+        ]
+        self.assertEqual([item["id"] for item in get_current_user_bets(items)], [1, 2])
+        self.assertEqual([item["id"] for item in get_user_bet_history(items)], [3, 4, 5])
 
     def test_raise_amount_keyboard_respects_balance(self):
         keyboard = build_raise_amount_keyboard(7, 100, 65)

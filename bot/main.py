@@ -203,10 +203,7 @@ def build_user_bets_keyboard(items: list[dict]) -> InlineKeyboardMarkup | None:
     for item in items:
         if item["status"] != "waiting":
             continue
-        match_label = f"Tope #{item['match_id']}"
-        title = str(item["title"] or "").strip()
-        if title:
-            match_label += f" — {title}"
+        match_label = str(item["title"] or "Tope sin nombre").strip()
         # Telegram limita el texto del botón; el callback conserva el ID exacto
         # de la apuesta para que el aumento afecte solo a ese Tope.
         rows.append([InlineKeyboardButton(
@@ -465,7 +462,7 @@ async def run_user_bot(settings, db) -> None:
         lines = ["🎟 TUS APUESTAS ACTIVAS"]
         for item in items:
             lines.append(
-                f"\nTope #{item['match_id']} — {item['title']}\n"
+                f"\n🐓 {item['title']}\n"
                 f"Gallo elegido: {'A' if item['robot_side'] == 'A' else 'B'} | "
                 f"Cantidad: {item['amount']} puntos\n"
                 f"Estado: {labels[item['status']]}"

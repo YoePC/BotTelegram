@@ -86,6 +86,11 @@ class PublicInputGuard(BaseMiddleware):
         return await handler(event, data)
 
 
+def match_winner_label(item) -> str:
+    """Obtiene el ganador de filas SQLite o diccionarios Appwrite."""
+    return item["winner"] or "Pendiente"
+
+
 def build_competitions_keyboard(items: list[dict]) -> InlineKeyboardMarkup:
     """Crea botones para abrir cada competencia desde el menú público."""
     rows = [
@@ -491,7 +496,7 @@ async def run_user_bot(settings, db) -> None:
         else:
             for item in matches:
                 if item["status"] == "finished":
-                    state = f"🏁 Finalizado | Ganador: {item.get('winner') or 'Pendiente'}"
+                    state = f"🏁 Finalizado | Ganador: {match_winner_label(item)}"
                 elif item["status"] == "live":
                     state = "🔴 En vivo"
                 else:

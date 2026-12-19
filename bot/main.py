@@ -121,15 +121,17 @@ def build_competition_matches_keyboard(
     """Solo ofrece apuestas si la competencia sigue abierta para inscripción."""
     rows = []
     if competition_status == "registration":
-        rows = [
-            [InlineKeyboardButton(
-                text=f"🎯 Apostar: {item['title']}",
+        for item in items:
+            if item["status"] != "scheduled" or not is_betting_time_open(item["scheduled_at"]):
+                continue
+            rows.append([InlineKeyboardButton(
+                text=f"🎯 Apostar: {item['title'][:35]}",
                 callback_data=f"betmatch:{item['id']}",
-            )]
-            for item in items
-            if item["status"] == "scheduled"
-            and is_betting_time_open(item["scheduled_at"])
-        ]
+            )])
+            rows.append([InlineKeyboardButton(
+                text=f"📋 Ver apuestas — Tope #{item['id']}",
+                callback_data=f"betmarket:{item['id']}",
+            )])
     rows.append([
         InlineKeyboardButton(
             text="📊 Ver clasificación",
@@ -583,6 +585,33 @@ async def run_user_bot(settings, db) -> None:
             }
             await callback.answer(messages.get(status, "No se pudo aceptar la apuesta."), show_alert=True)
 
+    @dp.callback_query(F.data.startswith("betmarket:"))
+    async def open_bet_market(callback: CallbackQuery) -> None:
+        if not callback.from_user or not callback.data or not callback.message:
+            await callback.answer()
+            return
+        parts = callback.data.split(":")
+        match_id = parse_positive_callback_int(parts[1]) if len(parts) == 2 else None
+        if match_id is None:
+            await callback.answer("Solicitud no válida.", show_alert=True)
+            return
+        match = await db.get_match_for_betting(match_id)
+        if (not match or match["status"] != "scheduled"
+            or match["competition_status"] not in (None, "registration")
+            or not is_betting_time_open(match["scheduled_at"])):
+            await callback.answer("Este Tope ya no acepta apuestas.", show_alert=True)
+            return
+        offers = await db.list_open_bets(match_id)
+        lines = [f"🎯 APUESTAS DISPONIBLES — Tope #{match_id}", match["title"],
+                 "A = primer Gallo | B = segundo Gallo", ""]
+        for item in offers:
+            owner = item.get("first_name") or (f"@{item['username']}" if item.get("username") else f"Usuario {item['user_id']}")
+            lines.append(f"#{item['id']} — {owner}: Gallo {item['robot_side']} | {item['amount']} puntos")
+        if not offers:
+            lines.append("Todavía no hay apuestas esperando rival.")
+        await callback.message.answer("\\n".join(lines), reply_markup=build_open_bets_keyboard(offers))
+        await callback.answer()
+
     @dp.message(Command("apostar"))
     async def place_bet(message: Message) -> None:
         if not message.from_user:
@@ -961,10 +990,19 @@ async def run_user_bot(settings, db) -> None:
                 f"Fecha: {item['scheduled_at']}\n"
                 f"Estado: {status}{competition}"
             )
-        keyboard = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=f"🎯 Apostar: {item['title']}", callback_data=f"betmatch:{item['id']}")]
-            for item in items if item["status"] == "scheduled"
-        ])
+        keyboard_rows = []
+        for item in items:
+            if item["status"] != "scheduled" or not is_betting_time_open(item["scheduled_at"]):
+                continue
+            keyboard_rows.append([InlineKeyboardButton(
+                text=f"🎯 Apostar: {item['title'][:35]}",
+                callback_data=f"betmatch:{item['id']}",
+            )])
+            keyboard_rows.append([InlineKeyboardButton(
+                text=f"📋 Ver apuestas — Tope #{item['id']}",
+                callback_data=f"betmarket:{item['id']}",
+            )])
+        keyboard = InlineKeyboardMarkup(inline_keyboard=keyboard_rows)
         await message.answer("\n".join(lines), reply_markup=keyboard if keyboard.inline_keyboard else None)
 
     @dp.message(Command("topes_competencia", "combates_competencia"))

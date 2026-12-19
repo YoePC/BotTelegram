@@ -844,7 +844,7 @@ class Database:
             return {"status": "waiting", "bet_id": bet_id, "opponent_user_id": None, "amount": amount, "side": side}
 
     async def raise_bet(self, bet_id: int, user_id: int, new_amount: int) -> dict[str, Any]:
-        """Aumenta una apuesta pendiente cobrando solo la diferencia."""
+        """Aumenta una apuesta pendiente sin emparejarla automáticamente."""
         if new_amount < 10 or new_amount % 10:
             return {"status": "invalid_amount"}
         async with self.connect() as db:
@@ -854,9 +854,7 @@ class Database:
                           c.status AS competition_status
                    FROM bets b JOIN matches m ON m.id = b.match_id
                    LEFT JOIN competitions c ON c.id = m.competition_id
-                   WHERE b.id = ? AND b.user_id = ?""",
-                (bet_id, user_id),
-            )
+                   WHERE b.id = ? AND b.user_id = ?""", (bet_id, user_id))
             bet = await cursor.fetchone()
             if not bet:
                 await db.rollback()
@@ -864,54 +862,78 @@ class Database:
             if bet["status"] != "waiting":
                 await db.rollback()
                 return {"status": "not_waiting"}
-            if (bet["match_status"] != "scheduled"
-                or not is_betting_time_open(bet["scheduled_at"])
-                or bet["competition_status"] not in (None, "registration")):
+            if bet["match_status"] != "scheduled" or not is_betting_time_open(bet["scheduled_at"]) or bet["competition_status"] not in (None, "registration"):
                 await db.rollback()
                 return {"status": "betting_closed"}
-            old_amount = int(bet["amount"])
-            if new_amount <= old_amount:
+            old = int(bet["amount"])
+            if new_amount <= old:
                 await db.rollback()
                 return {"status": "not_increased"}
-            difference = new_amount - old_amount
+            difference = new_amount - old
             cursor = await db.execute("SELECT balance FROM wallets WHERE telegram_id = ?", (user_id,))
             wallet = await cursor.fetchone()
             if not wallet or int(wallet["balance"]) < difference:
                 await db.rollback()
                 return {"status": "insufficient_balance"}
-            cursor = await db.execute(
-                """SELECT * FROM bets WHERE match_id = ? AND robot_side != ?
-                   AND amount = ? AND status = 'waiting' ORDER BY id ASC LIMIT 1""",
-                (bet["match_id"], bet["robot_side"], new_amount),
-            )
-            opponent = await cursor.fetchone()
-            new_balance = int(wallet["balance"]) - difference
-            await db.execute(
-                """UPDATE wallets SET balance = ?,
-                   depleted_at = CASE WHEN ? = 0 THEN CURRENT_TIMESTAMP ELSE depleted_at END
-                   WHERE telegram_id = ?""",
-                (new_balance, new_balance, user_id),
-            )
-            await db.execute(
-                "INSERT INTO wallet_transactions (user_id, amount, kind, details) VALUES (?, ?, 'bet_raise', ?)",
-                (user_id, -difference, f"Aumento de apuesta #{bet_id} en Tope #{bet['match_id']}"),
-            )
-            if opponent:
-                await db.execute(
-                    "UPDATE bets SET amount = ?, status = 'matched', opponent_bet_id = ? WHERE id = ?",
-                    (new_amount, opponent["id"], bet_id),
-                )
-                await db.execute(
-                    "UPDATE bets SET status = 'matched', opponent_bet_id = ? WHERE id = ?",
-                    (bet_id, opponent["id"]),
-                )
-            else:
-                await db.execute("UPDATE bets SET amount = ? WHERE id = ?", (new_amount, bet_id))
+            balance = int(wallet["balance"]) - difference
+            await db.execute("UPDATE wallets SET balance = ?, depleted_at = CASE WHEN ? = 0 THEN CURRENT_TIMESTAMP ELSE depleted_at END WHERE telegram_id = ?", (balance, balance, user_id))
+            await db.execute("INSERT INTO wallet_transactions (user_id, amount, kind, details) VALUES (?, ?, 'bet_raise', ?)", (user_id, -difference, f"Aumento de apuesta #{bet_id} en Tope #{bet['match_id']}"))
+            await db.execute("UPDATE bets SET amount = ? WHERE id = ?", (new_amount, bet_id))
             await db.commit()
-            return {"status": "matched" if opponent else "waiting", "bet_id": bet_id,
-                    "opponent_user_id": opponent["user_id"] if opponent else None,
-                    "old_amount": old_amount, "amount": new_amount,
-                    "difference": difference, "side": bet["robot_side"]}
+            return {"status": "waiting", "bet_id": bet_id, "opponent_user_id": None, "old_amount": old, "amount": new_amount, "difference": difference, "side": bet["robot_side"]}
+
+    async def list_open_bets(self, match_id: int) -> list[Any]:
+        async with self.connect() as db:
+            cursor = await db.execute(
+                """SELECT b.id, b.match_id, b.user_id, b.robot_side, b.amount,
+                          u.first_name, u.username
+                   FROM bets b JOIN users u ON u.telegram_id = b.user_id
+                   WHERE b.match_id = ? AND b.status = 'waiting'
+                   ORDER BY b.id ASC""", (match_id,))
+            return await cursor.fetchall()
+
+    async def accept_bet(self, bet_id: int, user_id: int) -> dict[str, Any]:
+        """Acepta una apuesta concreta por el mismo importe y el lado opuesto."""
+        async with self.connect() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            cursor = await db.execute(
+                """SELECT b.*, m.status AS match_status, m.scheduled_at,
+                          c.status AS competition_status
+                   FROM bets b JOIN matches m ON m.id = b.match_id
+                   LEFT JOIN competitions c ON c.id = m.competition_id
+                   WHERE b.id = ?""", (bet_id,))
+            bet = await cursor.fetchone()
+            if not bet:
+                await db.rollback()
+                return {"status": "bet_not_found"}
+            if bet["status"] != "waiting":
+                await db.rollback()
+                return {"status": "not_available"}
+            if int(bet["user_id"]) == user_id:
+                await db.rollback()
+                return {"status": "own_bet"}
+            if bet["match_status"] != "scheduled" or not is_betting_time_open(bet["scheduled_at"]) or bet["competition_status"] not in (None, "registration"):
+                await db.rollback()
+                return {"status": "betting_closed"}
+            cursor = await db.execute("SELECT id FROM bets WHERE match_id = ? AND user_id = ?", (bet["match_id"], user_id))
+            if await cursor.fetchone():
+                await db.rollback()
+                return {"status": "already_bet"}
+            amount = int(bet["amount"])
+            cursor = await db.execute("SELECT balance FROM wallets WHERE telegram_id = ?", (user_id,))
+            wallet = await cursor.fetchone()
+            if not wallet or int(wallet["balance"]) < amount:
+                await db.rollback()
+                return {"status": "insufficient_balance"}
+            balance = int(wallet["balance"]) - amount
+            await db.execute("UPDATE wallets SET balance = ?, depleted_at = CASE WHEN ? = 0 THEN CURRENT_TIMESTAMP ELSE depleted_at END WHERE telegram_id = ?", (balance, balance, user_id))
+            await db.execute("INSERT INTO wallet_transactions (user_id, amount, kind, details) VALUES (?, ?, 'bet_lock', ?)", (user_id, -amount, f"Aceptación de apuesta #{bet_id} en Tope #{bet['match_id']}"))
+            opposite = "B" if bet["robot_side"] == "A" else "A"
+            cursor = await db.execute("INSERT INTO bets (match_id, user_id, robot_side, amount, status, opponent_bet_id) VALUES (?, ?, ?, ?, 'matched', ?)", (bet["match_id"], user_id, opposite, amount, bet_id))
+            accepted_id = int(cursor.lastrowid)
+            await db.execute("UPDATE bets SET status = 'matched', opponent_bet_id = ? WHERE id = ?", (accepted_id, bet_id))
+            await db.commit()
+            return {"status": "matched", "bet_id": bet_id, "accepted_bet_id": accepted_id, "match_id": bet["match_id"], "amount": amount, "opponent_user_id": bet["user_id"], "side": opposite}
 
     async def get_match_for_betting(self, match_id: int) -> Any:
         async with self.connect() as db:

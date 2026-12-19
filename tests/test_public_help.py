@@ -1,6 +1,6 @@
 import unittest
 
-from bot.main import build_help_text, is_public_menu_button, parse_positive_callback_int
+from bot.main import (build_competition_matches_keyboard, build_competitions_keyboard, build_help_text, is_public_menu_button, parse_positive_callback_int)
 
 
 class PublicHelpTests(unittest.TestCase):
@@ -31,6 +31,31 @@ class PublicHelpTests(unittest.TestCase):
 
         self.assertFalse(is_public_menu_button("Hola 🐓"))
         self.assertFalse(is_public_menu_button("🏆 Competencias extra"))
+
+    def test_competitions_keyboard_selects_each_competition(self):
+        keyboard = build_competitions_keyboard([
+            {"id": 3, "name": "Copa Norte"},
+            {"id": 8, "name": "Copa Sur"},
+        ])
+        self.assertEqual(len(keyboard.inline_keyboard), 2)
+        self.assertEqual(keyboard.inline_keyboard[0][0].callback_data, "compview:3")
+        self.assertEqual(keyboard.inline_keyboard[1][0].callback_data, "compview:8")
+
+    def test_competition_keyboard_offers_bets_only_for_scheduled_matches(self):
+        keyboard = build_competition_matches_keyboard([
+            {"id": 10, "title": "Gallo A vs Gallo B", "status": "scheduled"},
+            {"id": 11, "title": "Gallo C vs Gallo D", "status": "live"},
+            {"id": 12, "title": "Gallo E vs Gallo F", "status": "finished"},
+        ], 3)
+        callbacks = [
+            button.callback_data
+            for row in keyboard.inline_keyboard
+            for button in row
+        ]
+        self.assertIn("betmatch:10", callbacks)
+        self.assertNotIn("betmatch:11", callbacks)
+        self.assertNotIn("betmatch:12", callbacks)
+        self.assertIn("standings:3", callbacks)
 
     def test_betting_callback_integer_validation(self):
         self.assertEqual(parse_positive_callback_int("123"), 123)

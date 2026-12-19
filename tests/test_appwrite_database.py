@@ -1,5 +1,6 @@
 import asyncio
 import copy
+import os
 import unittest
 from contextlib import asynccontextmanager
 
@@ -52,6 +53,7 @@ class MemoryStore:
 
 class AppwriteDatabaseTests(unittest.TestCase):
     def setUp(self):
+        os.environ["PAYMENT_DATA_ENCRYPTION_KEY"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
         self.store = MemoryStore()
         self.db = AppwriteDatabase(self.store)
 

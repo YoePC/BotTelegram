@@ -722,6 +722,14 @@ class AppwriteDatabase:
         if not reference or len(reference) > 160:
             raise ValueError("La referencia es obligatoria y debe tener 160 caracteres o menos.")
         async with self._transaction() as tx:
+            duplicates = await self._rows("deposit_requests", tx)
+            if any(
+                int(row.get("payment_method_id", 0)) == payment_method_id
+                and row.get("currency") == currency
+                and row.get("reference") == reference
+                for row in duplicates
+            ):
+                raise ValueError("Esa referencia ya fue utilizada para este método.")
             method = await self._one("payment_methods", "id", payment_method_id, tx)
             if not method or not method.get("is_active") or method.get("currency") != currency:
                 raise ValueError("El método ya no está disponible para esa moneda.")

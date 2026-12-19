@@ -1,6 +1,6 @@
 import unittest
 
-from bot.main import build_help_text
+from bot.main import build_help_text, parse_positive_callback_int
 
 
 class PublicHelpTests(unittest.TestCase):
@@ -17,6 +17,14 @@ class PublicHelpTests(unittest.TestCase):
         self.assertTrue(contains_emoji("Hola 🐓"))
         self.assertTrue(contains_emoji("🇨🇺"))
         self.assertFalse(contains_emoji("Hola GalloFight 123"))
+
+    def test_betting_callback_integer_validation(self):
+        self.assertEqual(parse_positive_callback_int("123"), 123)
+        self.assertIsNone(parse_positive_callback_int("0"))
+        self.assertIsNone(parse_positive_callback_int("-1"))
+        self.assertIsNone(parse_positive_callback_int("1.5"))
+        self.assertIsNone(parse_positive_callback_int("١٢٣"))
+        self.assertIsNone(parse_positive_callback_int("999999999999999999999"))
 
     def test_public_help_keeps_user_self_service_commands(self):
         help_text = build_help_text()

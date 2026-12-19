@@ -634,7 +634,7 @@ class AppwriteDatabase:
         rows = []
         for bet in await self._query_rows("bets", {"user_id": user_id}):
             match = matches.get(bet.get("match_id"))
-            if match:
+            if match and bet.get("status") not in ("cancelled", "canceled", "refunded"):
                 rows.append({**bet, "title": match["title"], "match_status": match["status"]})
         return sorted(rows, key=lambda r: int(r["id"]), reverse=True)[:limit]
 

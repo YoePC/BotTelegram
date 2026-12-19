@@ -21,7 +21,7 @@ load_dotenv()
 
 ENDPOINT = os.getenv("APPWRITE_ENDPOINT", "").strip()
 PROJECT_ID = os.getenv("APPWRITE_PROJECT_ID", "").strip()
-API_KEY = os.getenv("APPWRITE_API_KEY", "").strip()
+API_KEY = os.getenv("APPWRITE_SETUP_API_KEY", "").strip()
 DATABASE_ID = os.getenv("APPWRITE_DATABASE_ID", "gallofight_db").strip()
 
 # (column key, Appwrite type, required, varchar size)
@@ -210,13 +210,13 @@ def main() -> None:
         name for name, value in {
             "APPWRITE_ENDPOINT": ENDPOINT,
             "APPWRITE_PROJECT_ID": PROJECT_ID,
-            "APPWRITE_API_KEY": API_KEY,
+            "APPWRITE_SETUP_API_KEY": API_KEY,
         }.items() if not value
     ]
     if missing:
         raise SystemExit(
             "Faltan variables en .env: " + ", ".join(missing)
-            + ". No pegues la API Key en el código ni en GitHub."
+            + ". La clave de configuración solo debe usarse para preparar el esquema; no la publiques."
         )
 
     client = Client()

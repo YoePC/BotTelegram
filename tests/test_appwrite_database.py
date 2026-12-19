@@ -233,7 +233,7 @@ class AppwriteDatabaseTests(unittest.TestCase):
         async def run():
             await self.db.register_user(101, "alpha", "Alpha")
             await self.db.register_user(202, "beta", "Beta")
-            match_id = await self.db.create_match("Gallo A vs Gallo B", "Cuba", "2030-01-01", 999)
+            match_id = await self.db.create_match("Gallo A vs Gallo B", "Cuba", "2030-01-01 19:00", 999)
             first = await self.db.place_bet(match_id, 101, "A", 100)
             second = await self.db.place_bet(match_id, 202, "B", 100)
             self.assertEqual(first["status"], "waiting")
@@ -247,6 +247,17 @@ class AppwriteDatabaseTests(unittest.TestCase):
             self.assertEqual((await self.db.get_wallet(101))["balance"], 1090)
         asyncio.run(run())
 
+    def test_betting_is_rejected_after_scheduled_time(self):
+        async def run():
+            await self.db.register_user(303, "gamma", "Gamma")
+            match_id = await self.db.create_match(
+                "Gallo C vs Gallo D", "Cuba", "2020-01-01 19:00", 999
+            )
+            result = await self.db.place_bet(match_id, 303, "A", 100)
+            self.assertEqual(result["status"], "betting_closed")
+            self.assertEqual((await self.db.get_wallet(303))["balance"], 1000)
+        asyncio.run(run())
+
     def test_unmatched_bet_is_refunded_on_start(self):
         async def run():
             await self.db.register_user(101, "alpha", "Alpha")
@@ -258,6 +269,20 @@ class AppwriteDatabaseTests(unittest.TestCase):
             bets = await self.db.list_user_bets(101)
             self.assertEqual(bets[0]["status"], "refunded")
         asyncio.run(run())
+
+
+class BettingTimeTests(unittest.TestCase):
+    def test_only_future_scheduled_times_accept_bets(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from bot.betting_time import is_betting_time_open
+
+        cuba = ZoneInfo("America/Havana")
+        now = datetime(2026, 12, 19, 12, 0, tzinfo=cuba)
+        self.assertTrue(is_betting_time_open("2026-12-19 12:01", now))
+        self.assertFalse(is_betting_time_open("2026-12-19 12:00", now))
+        self.assertFalse(is_betting_time_open("2026-12-19 11:59", now))
+        self.assertFalse(is_betting_time_open("fecha inválida", now))
 
 
 if __name__ == "__main__":

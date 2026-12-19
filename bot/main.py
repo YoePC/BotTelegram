@@ -153,6 +153,46 @@ def build_open_bets_keyboard(items: list[dict]) -> InlineKeyboardMarkup | None:
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
+def format_open_bets_message(match: dict, offers: list[dict]) -> str:
+    """Presenta el mercado del Tope de forma clara y ordenada."""
+    title = str(match["title"] or "Tope").strip()
+    lines = [
+        "🎯 MERCADO DE APUESTAS",
+        f"🐓 {title}",
+        "━━━━━━━━━━━━━━━━━━",
+        "🅰️ Gallo A  ·  Primer gallo",
+        "🅱️ Gallo B  ·  Segundo gallo",
+        "━━━━━━━━━━━━━━━━━━",
+        "",
+    ]
+    if not offers:
+        lines.extend([
+            "📭 Todavía no hay ofertas disponibles.",
+            "",
+            "Sé el primero en publicar una apuesta:",
+            " /apostar ID_TOPE | A/B | PUNTOS",
+        ])
+        return "\n".join(lines)
+
+    lines.extend([f"📣 OFERTAS ABIERTAS  ·  {len(offers)}", ""])
+    for index, item in enumerate(offers):
+        owner = item["first_name"] or (
+            f"@{item['username']}" if item["username"] else f"Usuario {item['user_id']}"
+        )
+        side = str(item["robot_side"]).upper()
+        lines.extend([
+            f"┌ 🧾 OFERTA #{item['id']}",
+            f"│ 👤 {owner}",
+            f"│ 🎯 Eligió: Gallo {side}",
+            f"│ 💰 Apuesta: {item['amount']} puntos",
+            "└──────────────────",
+        ])
+        if index < len(offers) - 1:
+            lines.append("")
+    lines.extend(["", "⚔️ Para aceptar una oferta, pulsa «Ir en contra»."])
+    return "\n".join(lines)
+
+
 def build_user_bets_keyboard(items: list[dict]) -> InlineKeyboardMarkup | None:
     """Ofrece un botón independiente para subir la apuesta de cada Tope pendiente."""
     rows = []
@@ -533,17 +573,8 @@ async def run_user_bot(settings, db) -> None:
             await message.answer("Este Tope ya no acepta apuestas.")
             return
         offers = await db.list_open_bets(match_id)
-        lines = [f"🎯 APUESTAS DISPONIBLES — Tope #{match_id}", match["title"],
-                 "A = primer Gallo | B = segundo Gallo", ""]
-        if not offers:
-            lines.append("Todavía no hay apuestas esperando rival.")
-        else:
-            for item in offers:
-                owner = item["first_name"] or (f"@{item['username']}" if item["username"] else f"Usuario {item['user_id']}")
-                lines.append(f"#{item['id']} — {owner}: Gallo {item['robot_side']} | {item['amount']} puntos")
-            lines.append("Pulsa «Ir en contra» para aceptar una apuesta concreta.")
-        lines.append(f"Para crear tu apuesta: /apostar {match_id} | A/B | PUNTOS")
-        await message.answer("\n".join(lines), reply_markup=build_open_bets_keyboard(offers))
+        text = format_open_bets_message(match, offers)
+        await message.answer(text, reply_markup=build_open_bets_keyboard(offers))
 
     @dp.callback_query(F.data.startswith("betaccept:"))
     async def accept_open_bet(callback: CallbackQuery) -> None:
@@ -602,14 +633,8 @@ async def run_user_bot(settings, db) -> None:
             await callback.answer("Este Tope ya no acepta apuestas.", show_alert=True)
             return
         offers = await db.list_open_bets(match_id)
-        lines = [f"🎯 APUESTAS DISPONIBLES — Tope #{match_id}", match["title"],
-                 "A = primer Gallo | B = segundo Gallo", ""]
-        for item in offers:
-            owner = item["first_name"] or (f"@{item['username']}" if item["username"] else f"Usuario {item['user_id']}")
-            lines.append(f"#{item['id']} — {owner}: Gallo {item['robot_side']} | {item['amount']} puntos")
-        if not offers:
-            lines.append("Todavía no hay apuestas esperando rival.")
-        await callback.message.answer("\n".join(lines), reply_markup=build_open_bets_keyboard(offers))
+        text = format_open_bets_message(match, offers)
+        await callback.message.answer(text, reply_markup=build_open_bets_keyboard(offers))
         await callback.answer()
 
     @dp.message(Command("apostar"))

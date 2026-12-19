@@ -139,11 +139,21 @@ def build_competition_matches_keyboard(
 
 
 def build_user_bets_keyboard(items: list[dict]) -> InlineKeyboardMarkup | None:
-    """Ofrece aumentar únicamente apuestas que aún esperan rival."""
-    rows = [[InlineKeyboardButton(
-        text=f"⬆️ Subir apuesta #{item['id']}",
-        callback_data=f"betraise:{item['id']}",
-    )] for item in items if item["status"] == "waiting"]
+    """Ofrece un botón independiente para subir la apuesta de cada Tope pendiente."""
+    rows = []
+    for item in items:
+        if item["status"] != "waiting":
+            continue
+        match_label = f"Tope #{item['match_id']}"
+        title = str(item.get("title") or "").strip()
+        if title:
+            match_label += f" — {title}"
+        # Telegram limita el texto del botón; el callback conserva el ID exacto
+        # de la apuesta para que el aumento afecte solo a ese Tope.
+        rows.append([InlineKeyboardButton(
+            text=f"⬆️ {match_label[:55]}",
+            callback_data=f"betraise:{item['id']}",
+        )])
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 

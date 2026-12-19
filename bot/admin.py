@@ -1262,7 +1262,11 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if not is_admin_callback(callback):
             await callback.answer("No autorizado.", show_alert=True)
             return
-        payment_method_drafts[callback.from_user.id] = {}
+        admin_id = callback.from_user.id
+        # Evita que otro asistente administrativo intercepte el siguiente mensaje.
+        admin_match_drafts.pop(admin_id, None)
+        admin_competition_drafts.pop(admin_id, None)
+        payment_method_drafts[admin_id] = {"step": "name"}
         await callback.message.answer(
             "➕ NUEVO MÉTODO DE PAGO\n\n"
             "Paso 1 de 6: escribe un nombre corto para identificarlo.\n"

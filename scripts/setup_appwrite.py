@@ -31,6 +31,7 @@ SCHEMA: dict[str, list[tuple[str, str, bool, int | None]]] = {
         ("username", "varchar", False, 100),
         ("first_name", "varchar", True, 255),
         ("display_name", "varchar", False, 64),
+        ("is_banned", "boolean", False, None),
         ("created_at", "varchar", False, 32),
     ],
     "matches": [
@@ -184,6 +185,7 @@ def create_column_if_missing(
         "integer": "create_integer_column",
         "varchar": "create_varchar_column",
         "text": "create_text_column",
+        "boolean": "create_boolean_column",
     }[kind]
     method = getattr(service, method_name)
     arguments = {

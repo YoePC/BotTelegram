@@ -17,6 +17,13 @@ class DepositRequestTests(unittest.IsolatedAsyncioTestCase):
             "Instrucciones de prueba", "Titular", "Cuenta de prueba", 9001,
         )
 
+    async def test_payment_method_rejects_full_card_numbers(self):
+        with self.assertRaises(ValueError):
+            await self.db.create_payment_method(
+                "Tarjeta", "tarjeta", "USD", "Paga aquí",
+                "Titular", "4111 1111 1111 1111", 9001,
+            )
+
     async def test_deposit_request_is_pending_and_does_not_credit_wallet(self):
         wallet_before = await self.db.get_wallet(10101)
         request_id = await self.db.create_deposit_request(

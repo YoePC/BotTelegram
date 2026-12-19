@@ -133,6 +133,8 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             "/panel — abrir el panel principal\n"
             "/nueva_competencia Nombre | Descripción | Inicio | Fin\n"
             "/estado_competencia ID | abierta/activa/finalizada/cancelada\n"
+            "/registrar_gallo ID_TELEGRAM | Nombre | Descripción\n"
+            "/inscribir_gallo ID_COMPETENCIA | ID_GALLO\n"
             "/nuevo_tope Gallo A vs Gallo B | País | Fecha y hora\n"
             "/iniciar_tope ID — iniciar un Tope\n"
             "/transmision ID | Plataforma | URL\n"
@@ -140,6 +142,73 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             "/comisiones — consultar comisiones\n"
             "/cancelar — cancelar un proceso en curso"
         )
+
+    @dp.message(Command("registrar_gallo", "registrar_robot"))
+    async def admin_register_robot(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ Este comando es solo para administradores.")
+            return
+        raw = (message.text or "").partition(" ")[2].strip()
+        parts = [part.strip() for part in raw.split("|", 2)]
+        if len(parts) < 2 or not parts[0] or not parts[1]:
+            await message.answer(
+                "Formato:\n/registrar_gallo ID_TELEGRAM | Nombre del Gallo | Descripción"
+            )
+            return
+        try:
+            owner_id = int(parts[0])
+        except ValueError:
+            await message.answer("El ID de Telegram debe ser un número.")
+            return
+        owner = await db.get_user(owner_id)
+        if not owner:
+            await message.answer(
+                "Ese usuario todavía no está registrado en GalloFight. "
+                "Debe iniciar el bot público con /start antes de registrar su Gallo."
+            )
+            return
+        description = parts[2] if len(parts) > 2 else ""
+        result = await db.create_robot(parts[1], description, owner_id)
+        if result == "duplicate":
+            await message.answer("Ese usuario ya tiene un Gallo con ese nombre.")
+            return
+        await message.answer(
+            f"✅ Gallo registrado correctamente.\n"
+            f"Propietario: {owner.get('first_name') or owner_id} (ID {owner_id})\n"
+            f"Gallo: {parts[1]} (ID #{result})"
+        )
+
+    @dp.message(Command("inscribir_gallo", "inscribir_robot"))
+    async def admin_enroll_robot(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ Este comando es solo para administradores.")
+            return
+        raw = (message.text or "").partition(" ")[2].strip()
+        parts = [part.strip() for part in raw.split("|")]
+        if len(parts) != 2:
+            await message.answer("Formato:\n/inscribir_gallo ID_COMPETENCIA | ID_GALLO")
+            return
+        try:
+            competition_id, robot_id = (int(value.lstrip("#")) for value in parts)
+        except ValueError:
+            await message.answer("Los IDs de competencia y Gallo deben ser números.")
+            return
+        profile = await db.get_robot_profile(robot_id)
+        if not profile:
+            await message.answer(f"No existe el Gallo #{robot_id}.")
+            return
+        owner_id = profile["robot"]["owner_telegram_id"]
+        outcome = await db.register_robot_for_competition(
+            competition_id, robot_id, owner_id
+        )
+        messages = {
+            "ok": f"✅ Gallo #{robot_id} inscrito en la competencia #{competition_id}.",
+            "competition_not_found": "No existe esa competencia.",
+            "registration_closed": "La competencia ya no acepta inscripciones.",
+            "robot_not_found": "No se pudo verificar el propietario del Gallo.",
+            "already_registered": "Ese Gallo ya está inscrito en esta competencia.",
+        }
+        await message.answer(messages[outcome])
 
     @dp.callback_query(F.data == "adminhome")
     async def admin_home_callback(callback: CallbackQuery) -> None:

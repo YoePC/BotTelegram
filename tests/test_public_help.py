@@ -1,7 +1,7 @@
 import sqlite3
 import unittest
 
-from bot.main import (build_competition_matches_keyboard, build_competitions_keyboard, build_help_text, is_public_competition, is_public_menu_button, match_winner_label, parse_positive_callback_int)
+from bot.main import (build_competition_matches_keyboard, build_competitions_keyboard, build_help_text, is_public_competition, is_public_match, is_public_menu_button, match_winner_label, parse_positive_callback_int)
 
 
 class PublicHelpTests(unittest.TestCase):
@@ -69,6 +69,12 @@ class PublicHelpTests(unittest.TestCase):
         ]
         self.assertNotIn("betmatch:20", callbacks)
         self.assertIn("standings:7", callbacks)
+
+    def test_public_match_filter_hides_finished_and_cancelled(self):
+        self.assertTrue(is_public_match({"status": "scheduled"}))
+        self.assertTrue(is_public_match({"status": "live"}))
+        self.assertFalse(is_public_match({"status": "finished"}))
+        self.assertFalse(is_public_match({"status": "cancelled"}))
 
     def test_public_competition_filter_hides_finished_and_cancelled(self):
         self.assertTrue(is_public_competition({"status": "registration"}))

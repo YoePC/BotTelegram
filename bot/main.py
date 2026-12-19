@@ -1,7 +1,7 @@
 import asyncio
 import logging
 
-from aiogram import Bot, Dispatcher
+from aiogram import Bot, Dispatcher, BaseMiddleware
 from aiogram.filters import Command
 from aiogram.types import (KeyboardButton, Message, ReplyKeyboardMarkup, InlineKeyboardButton, InlineKeyboardMarkup, CallbackQuery)
 from aiogram import F
@@ -16,6 +16,41 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 logger = logging.getLogger("gallofight")
+
+
+# Rangos Unicode habituales de emoji, incluidos pictogramas, banderas y
+# selectores de presentación. Se aplica solo a mensajes entrantes del cliente.
+EMOJI_PATTERN = re.compile(
+    "["
+    "\\U0001F1E6-\\U0001F1FF"
+    "\\U0001F300-\\U0001FAFF"
+    "\\U00002600-\\U000027BF"
+    "\\U00002300-\\U000023FF"
+    "\\U0000200D"
+    "\\U0000FE0F"
+    "]"
+)
+
+
+def contains_emoji(value: str) -> bool:
+    """Indica si el texto contiene pictogramas emoji."""
+    return bool(EMOJI_PATTERN.search(value))
+
+
+class PublicInputGuard(BaseMiddleware):
+    """Bloquea archivos y contenido multimedia; solo acepta texto sin emoji."""
+
+    async def __call__(self, handler, event: Message, data: dict):
+        if event.content_type != "text":
+            await event.answer(
+                "⛔ Este bot solo acepta mensajes de texto. "
+                "No envíes stickers, fotos, videos ni archivos."
+            )
+            return None
+        if contains_emoji(event.text or ""):
+            await event.answer("⛔ No se permiten emojis. Envía el texto sin símbolos emoji.")
+            return None
+        return await handler(event, data)
 
 
 def main_keyboard() -> ReplyKeyboardMarkup:
@@ -66,6 +101,7 @@ def build_help_text() -> str:
 async def run_user_bot(settings, db) -> None:
     bot = Bot(token=settings.bot_token)
     dp = Dispatcher()
+    dp.message.outer_middleware(PublicInputGuard())
 
     async def register(message: Message) -> None:
         if message.from_user:

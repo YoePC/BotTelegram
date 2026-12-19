@@ -122,6 +122,21 @@ SCHEMA: dict[str, list[tuple[str, str, bool, int | None]]] = {
         ("amount", "integer", True, None),
         ("created_at", "varchar", False, 32),
     ],
+    "payment_methods": [
+        ("id", "bigint", True, None), ("name", "varchar", True, 100),
+        ("kind", "varchar", True, 40), ("currency", "varchar", True, 3),
+        ("instructions", "text", True, None), ("recipient_label", "varchar", False, 120),
+        ("recipient_details", "text", False, None), ("is_active", "boolean", True, None),
+        ("created_by", "bigint", True, None), ("created_at", "varchar", False, 32),
+    ],
+    "deposit_requests": [
+        ("id", "bigint", True, None), ("user_id", "bigint", True, None),
+        ("payment_method_id", "bigint", True, None), ("currency", "varchar", True, 3),
+        ("amount_minor", "bigint", True, None), ("reference", "varchar", False, 160),
+        ("proof_file_id", "varchar", False, 255), ("status", "varchar", True, 32),
+        ("reviewed_by", "bigint", False, None), ("review_note", "text", False, None),
+        ("created_at", "varchar", False, 32), ("reviewed_at", "varchar", False, 32),
+    ],
 }
 
 

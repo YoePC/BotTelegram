@@ -809,13 +809,22 @@ class Database:
         async with self.connect() as db:
             await db.execute("BEGIN IMMEDIATE")
             cursor = await db.execute(
-                "SELECT title, status FROM matches WHERE id = ?", (match_id,)
+                """
+                SELECT m.title, m.status, c.status AS competition_status
+                FROM matches AS m
+                LEFT JOIN competitions AS c ON c.id = m.competition_id
+                WHERE m.id = ?
+                """,
+                (match_id,),
             )
             match = await cursor.fetchone()
             if not match:
                 await db.rollback()
                 return {"status": "match_not_found"}
-            if match["status"] != "scheduled":
+            if (
+                match["status"] != "scheduled"
+                or match["competition_status"] not in (None, "registration")
+            ):
                 await db.rollback()
                 return {"status": "betting_closed"}
 
@@ -894,7 +903,13 @@ class Database:
     async def get_match_for_betting(self, match_id: int) -> Any:
         async with self.connect() as db:
             cursor = await db.execute(
-                "SELECT id, title, status FROM matches WHERE id = ?", (match_id,)
+                """
+                SELECT m.id, m.title, m.status, c.status AS competition_status
+                FROM matches AS m
+                LEFT JOIN competitions AS c ON c.id = m.competition_id
+                WHERE m.id = ?
+                """,
+                (match_id,),
             )
             return await cursor.fetchone()
 

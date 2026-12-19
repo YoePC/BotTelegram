@@ -22,6 +22,26 @@ class PublicDisplayNameTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(user["display_name"], "Gallo Azul")
             self.assertEqual(user["first_name"], "Telegram Name")
 
+    async def test_admin_can_list_ban_and_unban_users(self):
+        with tempfile.TemporaryDirectory() as directory:
+            db = Database(Path(directory) / "gallofight.db")
+            await db.initialize()
+            await db.register_user(1001, "alpha", "Alpha")
+            await db.register_user(1002, "beta", "Beta")
+
+            self.assertEqual(await db.count_users(), 2)
+            self.assertEqual(await db.count_users(banned_only=True), 0)
+            self.assertTrue(await db.set_user_banned(1002, True))
+
+            banned = await db.list_users(limit=10, banned_only=True)
+            self.assertEqual([user["telegram_id"] for user in banned], [1002])
+            user = await db.get_user(1002)
+            self.assertEqual(user["is_banned"], 1)
+
+            self.assertTrue(await db.set_user_banned(1002, False))
+            self.assertEqual(await db.count_users(banned_only=True), 0)
+            self.assertFalse(await db.set_user_banned(9999, True))
+
     async def test_initialize_migrates_existing_users_table(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "legacy.db"

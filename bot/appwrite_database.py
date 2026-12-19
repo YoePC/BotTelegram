@@ -23,8 +23,8 @@ from bot.betting_time import is_betting_time_open
 TABLES = (
     "users", "matches", "streams", "results", "audit_logs", "competitions",
     "robots", "competition_robots", "wallets", "bets",
-    "wallet_transactions", "bet_commissions",
-)
+    "wallet_transactions", "bet_commissions", "payment_methods", "deposit_requests",
+
 
 # Columnas de negocio válidas. Appwrite también devuelve metadatos de fila
 # (por ejemplo, "id" y "sequence") que nunca deben reenviarse como columnas.
@@ -41,6 +41,8 @@ TABLE_COLUMNS = {
     "bets": {"id", "match_id", "user_id", "robot_side", "amount", "status", "opponent_bet_id", "created_at", "settled_at"},
     "wallet_transactions": {"id", "user_id", "amount", "kind", "details", "created_at"},
     "bet_commissions": {"id", "match_id", "bet_id", "amount", "created_at"},
+    "payment_methods": {"id", "name", "kind", "currency", "instructions", "recipient_label", "recipient_details", "is_active", "created_by", "created_at"},
+    "deposit_requests": {"id", "user_id", "payment_method_id", "currency", "amount_minor", "reference", "proof_file_id", "status", "reviewed_by", "review_note", "created_at", "reviewed_at"},
 }
 
 
@@ -684,3 +686,26 @@ class AppwriteDatabase:
         rows = [{**result, "title": matches[result["match_id"]]["title"], "game": matches[result["match_id"]]["game"]}
                 for result in await self._rows("results") if result.get("match_id") in matches]
         return sorted(rows, key=lambda r: int(r["id"]), reverse=True)[:limit]
+
+    async def create_payment_method(self, name: str, kind: str, currency: str, instructions: str, recipient_label: str, recipient_details: str, admin_id: int) -> int:
+        currency = currency.upper()
+        if currency not in {"USD", "DOP", "CUP"}: raise ValueError("Moneda no permitida.")
+        if kind not in {"transferencia", "tarjeta", "billetera", "otro"}: raise ValueError("Tipo de método no permitido.")
+        async with self._transaction() as tx:
+            ident = await self._next_id("payment_methods", tx)
+            await self._insert("payment_methods", {"id": ident, "name": name.strip(), "kind": kind, "currency": currency, "instructions": instructions.strip(), "recipient_label": recipient_label.strip(), "recipient_details": recipient_details.strip(), "is_active": True, "created_by": admin_id, "created_at": _now()}, tx)
+            await self._audit(admin_id, "create_payment_method", ident, f"{name.strip()} [{currency}]", tx)
+        return ident
+
+    async def list_payment_methods(self, active_only: bool = False) -> list[Any]:
+        rows = await self._rows("payment_methods")
+        if active_only: rows = [row for row in rows if row.get("is_active")]
+        return sorted(rows, key=lambda row: int(row["id"]), reverse=True)
+
+    async def set_payment_method_active(self, method_id: int, active: bool, admin_id: int) -> bool:
+        async with self._transaction() as tx:
+            method = await self._one("payment_methods", "id", method_id, tx)
+            if not method: return False
+            await self._update("payment_methods", method, {"is_active": bool(active)}, tx)
+            await self._audit(admin_id, "toggle_payment_method", method_id, "active" if active else "inactive", tx)
+        return True

@@ -51,10 +51,20 @@ class PublicHelpTests(unittest.TestCase):
         ])
         buttons = [row[0] for row in keyboard.inline_keyboard]
         self.assertEqual([button.callback_data for button in buttons], ["betraise:1", "betraise:2"])
-        self.assertIn("Tope #10", buttons[0].text)
         self.assertIn("Copa Norte", buttons[0].text)
-        self.assertIn("Tope #11", buttons[1].text)
         self.assertIn("Copa Sur", buttons[1].text)
+        self.assertNotIn("#10", buttons[0].text)
+        self.assertNotIn("#11", buttons[1].text)
+
+    def test_bet_lists_use_match_name_instead_of_match_identifier(self):
+        from bot.main import build_user_bets_keyboard
+
+        keyboard = build_user_bets_keyboard([
+            {"id": 1, "match_id": 42, "title": "Gallo Canelo vs Gallo Jabao", "status": "waiting"},
+        ])
+        label = keyboard.inline_keyboard[0][0].text
+        self.assertIn("Gallo Canelo vs Gallo Jabao", label)
+        self.assertNotIn("#42", label)
 
     def test_current_bets_and_history_are_separated(self):
         items = [

@@ -33,14 +33,18 @@ class PublicHelpTests(unittest.TestCase):
         self.assertFalse(is_public_menu_button("Hola 🐓"))
         self.assertFalse(is_public_menu_button("🏆 Competencias extra"))
 
-    def test_user_bets_keyboard_only_offers_raise_for_waiting_bets(self):
+    def test_user_bets_keyboard_has_separate_raise_option_for_each_waiting_match(self):
         keyboard = build_user_bets_keyboard([
-            {"id": 1, "status": "waiting"},
-            {"id": 2, "status": "matched"},
-            {"id": 3, "status": "won"},
+            {"id": 1, "match_id": 10, "title": "Copa Norte", "status": "waiting"},
+            {"id": 2, "match_id": 11, "title": "Copa Sur", "status": "waiting"},
+            {"id": 3, "match_id": 12, "title": "Tope cerrado", "status": "matched"},
         ])
-        callbacks = [button.callback_data for row in keyboard.inline_keyboard for button in row]
-        self.assertEqual(callbacks, ["betraise:1"])
+        buttons = [row[0] for row in keyboard.inline_keyboard]
+        self.assertEqual([button.callback_data for button in buttons], ["betraise:1", "betraise:2"])
+        self.assertIn("Tope #10", buttons[0].text)
+        self.assertIn("Copa Norte", buttons[0].text)
+        self.assertIn("Tope #11", buttons[1].text)
+        self.assertIn("Copa Sur", buttons[1].text)
 
     def test_raise_amount_keyboard_respects_balance(self):
         keyboard = build_raise_amount_keyboard(7, 100, 65)

@@ -1,6 +1,7 @@
+import sqlite3
 import unittest
 
-from bot.main import (build_competition_matches_keyboard, build_competitions_keyboard, build_help_text, is_public_menu_button, parse_positive_callback_int)
+from bot.main import (build_competition_matches_keyboard, build_competitions_keyboard, build_help_text, is_public_menu_button, match_winner_label, parse_positive_callback_int)
 
 
 class PublicHelpTests(unittest.TestCase):
@@ -56,6 +57,18 @@ class PublicHelpTests(unittest.TestCase):
         self.assertNotIn("betmatch:11", callbacks)
         self.assertNotIn("betmatch:12", callbacks)
         self.assertIn("standings:3", callbacks)
+
+    def test_match_winner_label_supports_sqlite_rows(self):
+        connection = sqlite3.connect(':memory:')
+        connection.row_factory = sqlite3.Row
+        row = connection.execute(
+            "SELECT 'Gallo Rojo' AS winner"
+        ).fetchone()
+        self.assertEqual(match_winner_label(row), 'Gallo Rojo')
+        connection.close()
+
+    def test_match_winner_label_supports_missing_winner(self):
+        self.assertEqual(match_winner_label({'winner': None}), 'Pendiente')
 
     def test_betting_callback_integer_validation(self):
         self.assertEqual(parse_positive_callback_int("123"), 123)

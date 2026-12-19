@@ -39,6 +39,15 @@ class DepositRequestTests(unittest.IsolatedAsyncioTestCase):
                 10101, self.method_id, "USD", 1000, "REF-INACTIVE"
             )
 
+    async def test_duplicate_reference_is_rejected(self):
+        await self.db.create_deposit_request(
+            10101, self.method_id, "USD", 1000, "REF-DUPLICATE"
+        )
+        with self.assertRaises(ValueError):
+            await self.db.create_deposit_request(
+                10101, self.method_id, "USD", 2500, "REF-DUPLICATE"
+            )
+
     async def test_review_can_only_be_applied_once(self):
         request_id = await self.db.create_deposit_request(
             10101, self.method_id, "USD", 1000, "REF-REVIEW"

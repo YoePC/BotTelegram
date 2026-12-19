@@ -247,6 +247,50 @@ class AppwriteDatabaseTests(unittest.TestCase):
             self.assertEqual((await self.db.get_wallet(101))["balance"], 1090)
         asyncio.run(run())
 
+    def test_raise_waiting_bet_charges_only_difference(self):
+        async def run():
+            await self.db.register_user(101, "alpha", "Alpha")
+            match_id = await self.db.create_match("Gallo A vs Gallo B", "Cuba", "2030-01-01 19:00", 999)
+            placed = await self.db.place_bet(match_id, 101, "A", 100)
+            result = await self.db.raise_bet(placed["bet_id"], 101, 150)
+            self.assertEqual(result["status"], "waiting")
+            self.assertEqual(result["difference"], 50)
+            self.assertEqual((await self.db.get_wallet(101))["balance"], 850)
+            self.assertEqual((await self.db.list_user_bets(101))[0]["amount"], 150)
+            tx = [r for r in self.store.tables["wallet_transactions"].values() if r.get("kind") == "bet_raise"]
+            self.assertEqual(tx[0]["amount"], -50)
+        asyncio.run(run())
+
+    def test_raise_bet_matches_opponent_at_new_amount(self):
+        async def run():
+            await self.db.register_user(101, "alpha", "Alpha")
+            await self.db.register_user(202, "beta", "Beta")
+            match_id = await self.db.create_match("Gallo A vs Gallo B", "Cuba", "2030-01-01 19:00", 999)
+            first = await self.db.place_bet(match_id, 101, "A", 100)
+            second = await self.db.place_bet(match_id, 202, "B", 150)
+            result = await self.db.raise_bet(first["bet_id"], 101, 150)
+            self.assertEqual(result["status"], "matched")
+            bets = {row["user_id"]: row for row in self.store.tables["bets"].values()}
+            self.assertEqual(bets[101]["amount"], 150)
+            self.assertEqual(bets[101]["status"], "matched")
+            self.assertEqual(bets[101]["opponent_bet_id"], second["bet_id"])
+            self.assertEqual(bets[202]["opponent_bet_id"], first["bet_id"])
+            self.assertEqual((await self.db.get_wallet(101))["balance"], 850)
+        asyncio.run(run())
+
+    def test_raise_bet_rejects_insufficient_balance_and_matched_bet(self):
+        async def run():
+            await self.db.register_user(101, "alpha", "Alpha")
+            await self.db.register_user(202, "beta", "Beta")
+            match_id = await self.db.create_match("Gallo A vs Gallo B", "Cuba", "2030-01-01 19:00", 999)
+            first = await self.db.place_bet(match_id, 101, "A", 990)
+            insufficient = await self.db.raise_bet(first["bet_id"], 101, 1010)
+            self.assertEqual(insufficient["status"], "insufficient_balance")
+            await self.db.place_bet(match_id, 202, "B", 990)
+            matched = await self.db.raise_bet(first["bet_id"], 101, 1000)
+            self.assertEqual(matched["status"], "not_waiting")
+        asyncio.run(run())
+
     def test_betting_is_rejected_after_scheduled_time(self):
         async def run():
             await self.db.register_user(303, "gamma", "Gamma")

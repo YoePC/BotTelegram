@@ -66,6 +66,23 @@ class AppwriteDatabaseTests(unittest.TestCase):
             self.assertEqual(len(self.store.tables["wallets"]), 2)
         asyncio.run(run())
 
+    def test_admin_can_list_ban_and_unban_users(self):
+        async def run():
+            await self.db.register_user(101, "alpha", "Alpha")
+            await self.db.register_user(202, "beta", "Beta")
+            self.assertEqual(await self.db.count_users(), 2)
+            self.assertEqual(await self.db.count_users(banned_only=True), 0)
+
+            self.assertTrue(await self.db.set_user_banned(202, True))
+            banned = await self.db.list_users(banned_only=True)
+            self.assertEqual([user["telegram_id"] for user in banned], [202])
+            self.assertTrue((await self.db.get_user(202))["is_banned"])
+
+            self.assertTrue(await self.db.set_user_banned(202, False))
+            self.assertEqual(await self.db.count_users(banned_only=True), 0)
+            self.assertFalse(await self.db.set_user_banned(999, True))
+        asyncio.run(run())
+
     def test_register_existing_appwrite_row_shape(self):
         async def run():
             self.store.tables["users"]["101"] = {

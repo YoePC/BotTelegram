@@ -30,6 +30,7 @@ SCHEMA: dict[str, list[tuple[str, str, bool, int | None]]] = {
         ("telegram_id", "bigint", True, None),
         ("username", "varchar", False, 100),
         ("first_name", "varchar", True, 255),
+        ("display_name", "varchar", False, 64),
         ("created_at", "varchar", False, 32),
     ],
     "matches": [

@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from appwrite.exception import AppwriteException
+from appwrite.query import Query
 
 from bot.appwrite_store import AppwriteStore
 
@@ -109,6 +110,19 @@ class AppwriteDatabase:
     async def _rows(self, table: str, tx: str | None = None) -> list[dict[str, Any]]:
         return [_dict(r) for r in await self.store.list_rows(table, transaction_id=tx)]
 
+    async def _query_rows(
+        self, table: str, filters: dict[str, Any], tx: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Lee solo filas que coinciden con filtros respaldados por índices."""
+        queries = [
+            Query.equal(field, [value])
+            for field, value in filters.items()
+        ]
+        rows = await self.store.list_rows(
+            table, queries=queries, transaction_id=tx
+        )
+        return [_dict(row) for row in rows]
+
     async def _one(self, table: str, field: str, value: Any, tx: str | None = None):
         # Las filas usan IDs deterministas: telegram_id para users/wallets e
         # id para las demás tablas. Evita descargar la tabla completa.
@@ -192,7 +206,8 @@ class AppwriteDatabase:
 
     async def create_robot(self, name: str, description: str, owner_telegram_id: int) -> str:
         async with self._transaction() as tx:
-            if any(r.get("owner_telegram_id") == owner_telegram_id and r.get("name", "").casefold() == name.casefold() for r in await self._rows("robots", tx)):
+            owned_robots = await self._query_rows("robots", {"owner_telegram_id": owner_telegram_id}, tx)
+            if any(r.get("name", "").casefold() == name.casefold() for r in owned_robots):
                 return "duplicate"
             if not await self._one("users", "telegram_id", owner_telegram_id, tx):
                 return "duplicate"
@@ -204,7 +219,7 @@ class AppwriteDatabase:
         return str(ident)
 
     async def list_user_robots(self, owner_telegram_id: int) -> list[Any]:
-        rows = [r for r in await self._rows("robots") if r.get("owner_telegram_id") == owner_telegram_id]
+        rows = await self._query_rows("robots", {"owner_telegram_id": owner_telegram_id})
         return sorted(rows, key=lambda r: int(r["id"]), reverse=True)
 
     async def get_robot_profile(self, robot_id: int) -> dict[str, Any] | None:
@@ -285,7 +300,7 @@ class AppwriteDatabase:
         return "ok"
 
     async def list_competition_robots(self, competition_id: int) -> list[Any]:
-        links = [r for r in await self._rows("competition_robots") if r.get("competition_id") == competition_id]
+        links = await self._query_rows("competition_robots", {"competition_id": competition_id})
         robots = {r["id"]: r for r in await self._rows("robots")}
         users = {r["telegram_id"]: r for r in await self._rows("users")}
         out = []
@@ -410,7 +425,7 @@ class AppwriteDatabase:
             normalized = winner.strip().casefold()
             draw = normalized in ("empate", "cancelado", "cancelada")
             if not draw and normalized not in (left, right): return "invalid_winner"
-            bets = [b for b in await self._rows("bets", tx) if b.get("match_id") == match_id and b.get("status") in ("waiting", "matched")]
+            bets = [b for b in await self._query_rows("bets", {"match_id": match_id}, tx) if b.get("status") in ("waiting", "matched")]
             wallets = {w["telegram_id"]: w for w in await self._rows("wallets", tx)}
             async def refund(bet, reason):
                 wallet = wallets.get(bet["user_id"])
@@ -456,7 +471,7 @@ class AppwriteDatabase:
             match = await self._one("matches", "id", match_id, tx)
             if not match: return "not_found", 0
             if match.get("status") != "scheduled": return "invalid_status", 0
-            waiting = [b for b in await self._rows("bets", tx) if b.get("match_id") == match_id and b.get("status") == "waiting"]
+            waiting = [b for b in await self._query_rows("bets", {"match_id": match_id}, tx) if b.get("status") == "waiting"]
             wallets = {w["telegram_id"]: w for w in await self._rows("wallets", tx)}
             for bet in waiting:
                 wallet = wallets.get(bet["user_id"])
@@ -478,7 +493,7 @@ class AppwriteDatabase:
             if not wallet: return "wallet_not_found", 0
             balance = int(wallet.get("balance", 0))
             if balance > 0: return "not_empty", balance
-            active = [b for b in await self._rows("bets", tx) if b.get("user_id") == telegram_id and b.get("status") in ("waiting", "matched")]
+            active = [b for b in await self._query_rows("bets", {"user_id": telegram_id}, tx) if b.get("status") in ("waiting", "matched")]
             if active: return "active_bets", 0
             depleted = wallet.get("depleted_at")
             now = datetime.now(timezone.utc)
@@ -506,7 +521,7 @@ class AppwriteDatabase:
             if not match: return {"status": "match_not_found"}
             if match.get("status") != "scheduled": return {"status": "betting_closed"}
             if len(re.split(r"\s+vs\.?\s+", match.get("title", ""), maxsplit=1, flags=re.I)) != 2: return {"status": "invalid_match_title"}
-            existing = [b for b in await self._rows("bets", tx) if b.get("match_id") == match_id]
+            existing = await self._query_rows("bets", {"match_id": match_id}, tx)
             if any(b.get("user_id") == user_id for b in existing): return {"status": "already_bet"}
             wallet = await self._one("wallets", "telegram_id", user_id, tx)
             if not wallet or int(wallet.get("balance", 0)) < amount: return {"status": "insufficient_balance"}
@@ -528,8 +543,8 @@ class AppwriteDatabase:
 
     async def get_bet_market(self, match_id: int) -> list[dict[str, Any]]:
         groups: dict[tuple[str, int], int] = {}
-        for bet in await self._rows("bets"):
-            if bet.get("match_id") == match_id and bet.get("status") == "waiting":
+        for bet in await self._query_rows("bets", {"match_id": match_id}):
+            if bet.get("status") == "waiting":
                 key = (bet["robot_side"], int(bet["amount"]))
                 groups[key] = groups.get(key, 0) + 1
         return [{"robot_side": side, "amount": amount, "total": total} for (side, amount), total in sorted(groups.items(), key=lambda x: (-x[0][1], x[0][0]))]
@@ -541,9 +556,9 @@ class AppwriteDatabase:
     async def list_user_bets(self, user_id: int, limit: int = 20) -> list[Any]:
         matches = {r["id"]: r for r in await self._rows("matches")}
         rows = []
-        for bet in await self._rows("bets"):
+        for bet in await self._query_rows("bets", {"user_id": user_id}):
             match = matches.get(bet.get("match_id"))
-            if bet.get("user_id") == user_id and match:
+            if match:
                 rows.append({**bet, "title": match["title"], "match_status": match["status"]})
         return sorted(rows, key=lambda r: int(r["id"]), reverse=True)[:limit]
 

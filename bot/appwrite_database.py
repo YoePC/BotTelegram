@@ -29,7 +29,7 @@ TABLES = (
 # Columnas de negocio válidas. Appwrite también devuelve metadatos de fila
 # (por ejemplo, "id" y "sequence") que nunca deben reenviarse como columnas.
 TABLE_COLUMNS = {
-    "users": {"telegram_id", "username", "first_name", "created_at"},
+    "users": {"telegram_id", "username", "first_name", "display_name", "created_at"},
     "matches": {"id", "title", "game", "scheduled_at", "status", "created_by", "created_at", "competition_id"},
     "streams": {"id", "match_id", "platform", "url", "created_by", "created_at"},
     "results": {"id", "match_id", "winner", "details", "published_by", "created_at"},
@@ -309,7 +309,7 @@ class AppwriteDatabase:
             robot = robots.get(link["robot_id"])
             if robot:
                 user = users.get(robot["owner_telegram_id"], {})
-                out.append({k: robot.get(k) for k in ("id", "name", "description")} | {"first_name": user.get("first_name"), "username": user.get("username")})
+                out.append({k: robot.get(k) for k in ("id", "name", "description")} | {"first_name": user.get("first_name"), "display_name": user.get("display_name"), "username": user.get("username")})
         return sorted(out, key=lambda r: r["id"])
 
     async def get_competition_standings(self, competition_id: int) -> list[dict[str, Any]]:
@@ -375,6 +375,14 @@ class AppwriteDatabase:
 
     async def get_user(self, telegram_id: int) -> Any:
         return await self._one("users", "telegram_id", telegram_id)
+
+    async def set_user_display_name(self, telegram_id: int, display_name: str) -> bool:
+        async with self._write_lock:
+            user = await self._one("users", "telegram_id", telegram_id)
+            if not user:
+                return False
+            await self._update("users", user, {"display_name": display_name})
+            return True
 
     async def create_match(self, title: str, game: str, scheduled_at: str, admin_id: int, competition_id: int | None = None) -> int | str:
         async with self._transaction() as tx:
@@ -566,7 +574,7 @@ class AppwriteDatabase:
         users = {int(row["telegram_id"]): row for row in await self._rows("users")}
         bets = [row for row in await self._query_rows("bets", {"match_id": match_id}) if row.get("status") == "waiting"]
         bets.sort(key=lambda row: int(row["id"]))
-        return [{**bet, "first_name": users.get(int(bet["user_id"]), {}).get("first_name", ""), "username": users.get(int(bet["user_id"]), {}).get("username")} for bet in bets]
+        return [{**bet, "first_name": users.get(int(bet["user_id"]), {}).get("first_name", ""), "display_name": users.get(int(bet["user_id"]), {}).get("display_name"), "username": users.get(int(bet["user_id"]), {}).get("username")} for bet in bets]
 
     async def accept_bet(self, bet_id: int, user_id: int) -> dict[str, Any]:
         """Acepta una apuesta concreta por el mismo importe y el lado opuesto."""

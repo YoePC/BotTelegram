@@ -138,6 +138,28 @@ def build_competition_matches_keyboard(
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
 
+def build_user_bets_keyboard(items: list[dict]) -> InlineKeyboardMarkup | None:
+    """Ofrece aumentar únicamente apuestas que aún esperan rival."""
+    rows = [[InlineKeyboardButton(
+        text=f"⬆️ Subir apuesta #{item['id']}",
+        callback_data=f"betraise:{item['id']}",
+    )] for item in items if item["status"] == "waiting"]
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+
+
+def build_raise_amount_keyboard(bet_id: int, current_amount: int, balance: int) -> InlineKeyboardMarkup | None:
+    """Muestra incrementos permitidos según el saldo disponible."""
+    increments = (10, 50, 100, 500)
+    options = [(inc, current_amount + inc) for inc in increments if inc <= balance]
+    maximum = (balance // 10) * 10
+    if maximum > 0 and maximum not in increments:
+        options.append((maximum, current_amount + maximum))
+    rows = [[InlineKeyboardButton(
+        text=f"+{inc} ({target} pts)", callback_data=f"betraiseto:{bet_id}:{target}",
+    )] for inc, target in options]
+    return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
+
+
 def main_keyboard() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
@@ -378,7 +400,83 @@ async def run_user_bot(settings, db) -> None:
                 f"Cantidad: {item['amount']} puntos\n"
                 f"Estado: {labels[item['status']]}"
             )
-        await message.answer("\n".join(lines))
+        await message.answer("\n".join(lines), reply_markup=build_user_bets_keyboard(items))
+
+    @dp.callback_query(F.data.startswith("betraise:"))
+    async def raise_bet_options(callback: CallbackQuery) -> None:
+        if not callback.from_user or not callback.data or not callback.message:
+            await callback.answer()
+            return
+        parts = callback.data.split(":")
+        bet_id = parse_positive_callback_int(parts[1]) if len(parts) == 2 else None
+        if bet_id is None:
+            await callback.answer("Solicitud no válida.", show_alert=True)
+            return
+        items = await db.list_user_bets(callback.from_user.id)
+        bet = next((item for item in items if int(item["id"]) == bet_id), None)
+        if not bet:
+            await callback.answer("No se encontró tu apuesta.", show_alert=True)
+            return
+        if bet["status"] != "waiting":
+            await callback.answer("Solo puedes subir apuestas que esperan rival.", show_alert=True)
+            return
+        wallet = await db.get_wallet(callback.from_user.id)
+        balance = int(wallet["balance"]) if wallet else 0
+        keyboard = build_raise_amount_keyboard(bet_id, int(bet["amount"]), balance)
+        if not keyboard:
+            await callback.answer("No tienes saldo suficiente para aumentar la apuesta.", show_alert=True)
+            return
+        await callback.message.answer(
+            f"⬆️ Aumentar apuesta #{bet_id}\nImporte actual: {bet['amount']} puntos\n"
+            f"Saldo disponible: {balance} puntos\nSelecciona cuánto deseas añadir:",
+            reply_markup=keyboard,
+        )
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("betraiseto:"))
+    async def raise_bet_confirm(callback: CallbackQuery) -> None:
+        if not callback.from_user or not callback.data:
+            await callback.answer()
+            return
+        parts = callback.data.split(":")
+        bet_id = parse_positive_callback_int(parts[1]) if len(parts) == 3 else None
+        new_amount = parse_positive_callback_int(parts[2]) if len(parts) == 3 else None
+        if bet_id is None or new_amount is None:
+            await callback.answer("Solicitud no válida.", show_alert=True)
+            return
+        outcome = await db.raise_bet(bet_id, callback.from_user.id, new_amount)
+        status = outcome["status"]
+        if status in ("waiting", "matched"):
+            await callback.answer("Apuesta actualizada.", show_alert=True)
+            if callback.message:
+                if status == "matched":
+                    await callback.message.answer(
+                        f"🤝 ¡Tu apuesta quedó emparejada por {new_amount} puntos! "
+                        "Los puntos quedan bloqueados hasta el resultado oficial."
+                    )
+                    opponent_id = outcome.get("opponent_user_id")
+                    if opponent_id:
+                        try:
+                            await callback.bot.send_message(
+                                opponent_id, f"🤝 Tu apuesta encontró rival por {new_amount} puntos."
+                            )
+                        except Exception:
+                            logger.warning("No se pudo notificar al usuario %s", opponent_id)
+                else:
+                    await callback.message.answer(
+                        f"⬆️ Apuesta aumentada de {outcome['old_amount']} a {new_amount} puntos. "
+                        f"Se descontaron {outcome['difference']} puntos adicionales."
+                    )
+        else:
+            messages = {
+                "invalid_amount": "La cantidad debe ser múltiplo de 10 y como mínimo 10.",
+                "bet_not_found": "No se encontró esa apuesta tuya.",
+                "not_waiting": "Solo puedes subir apuestas que esperan rival.",
+                "not_increased": "La nueva cantidad debe superar la apuesta actual.",
+                "betting_closed": "Ya no se pueden modificar apuestas de este Tope.",
+                "insufficient_balance": "No tienes saldo suficiente para cubrir la diferencia.",
+            }
+            await callback.answer(messages.get(status, "No se pudo subir la apuesta."), show_alert=True)
 
     @dp.message(Command("mercado"))
     async def bet_market(message: Message) -> None:

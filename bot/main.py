@@ -91,6 +91,11 @@ def is_public_competition(item) -> bool:
     return item["status"] in ("registration", "active")
 
 
+def is_public_match(item) -> bool:
+    """Oculta Topes finalizados o cancelados en las vistas públicas."""
+    return item["status"] in ("scheduled", "live")
+
+
 def match_winner_label(item) -> str:
     """Obtiene el ganador de filas SQLite o diccionarios Appwrite."""
     return item["winner"] or "Pendiente"
@@ -499,7 +504,10 @@ async def run_user_bot(settings, db) -> None:
             "cancelled": "Cancelada",
         }
         participants = await db.list_competition_robots(competition_id)
-        matches = await db.list_competition_matches(competition_id)
+        matches = [
+            item for item in await db.list_competition_matches(competition_id)
+            if is_public_match(item)
+        ]
         lines = [
             f"🏆 {competition['name']} (#{competition['id']})",
             competition["description"] or "Sin descripción.",
@@ -811,7 +819,10 @@ async def run_user_bot(settings, db) -> None:
         if not competition:
             await message.answer(f"No existe la competencia #{competition_id}.")
             return
-        items = await db.list_competition_matches(competition_id)
+        items = [
+            item for item in await db.list_competition_matches(competition_id)
+            if is_public_match(item)
+        ]
         if not items:
             await message.answer(f"Todavía no hay Topes asociados a {competition['name']}.")
             return

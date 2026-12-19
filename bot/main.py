@@ -892,7 +892,7 @@ async def run_user_bot(settings, db) -> None:
             return
 
         robot = profile["robot"]
-        owner = f"@{robot['username']}" if robot["username"] else robot["first_name"]
+        owner = robot["display_name"] or (f"@{robot['username']}" if robot["username"] else robot["first_name"])
         lines = [
             f"🐓 PERFIL — {robot['name']}",
             f"ID: #{robot['id']}",
@@ -938,7 +938,7 @@ async def run_user_bot(settings, db) -> None:
             return
         lines = [f"🐓 PARTICIPANTES — {competition['name']}"]
         for item in items:
-            owner = f"@{item['username']}" if item['username'] else item['first_name']
+            owner = item["display_name"] or (f"@{item['username']}" if item['username'] else item["first_name"])
             lines.append(f"\n#{item['id']} — {item['name']} | Criador: {owner}")
         await message.answer("\n".join(lines))
 

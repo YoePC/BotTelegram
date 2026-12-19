@@ -521,28 +521,21 @@ class AppwriteDatabase:
             match = await self._one("matches", "id", match_id, tx)
             if not match: return {"status": "match_not_found"}
             if match.get("status") != "scheduled" or not is_betting_time_open(match.get("scheduled_at")): return {"status": "betting_closed"}
-            competition_status = None
             if match.get("competition_id") is not None:
                 competition = await self._one("competitions", "id", match["competition_id"], tx)
-                if not competition: return {"status": "betting_closed"}
-                competition_status = competition.get("status")
-                if competition_status != "registration": return {"status": "betting_closed"}
+                if not competition or competition.get("status") != "registration": return {"status": "betting_closed"}
             if len(re.split(r"\s+vs\.?\s+", match.get("title", ""), maxsplit=1, flags=re.I)) != 2: return {"status": "invalid_match_title"}
             existing = await self._query_rows("bets", {"match_id": match_id}, tx)
-            if any(b.get("user_id") == user_id for b in existing): return {"status": "already_bet"}
+            if any(int(b.get("user_id", 0)) == user_id for b in existing): return {"status": "already_bet"}
             wallet = await self._one("wallets", "telegram_id", user_id, tx)
             if not wallet or int(wallet.get("balance", 0)) < amount: return {"status": "insufficient_balance"}
-            candidates = [b for b in existing if b.get("robot_side") != side and b.get("amount") == amount and b.get("status") == "waiting"]
-            opponent = min(candidates, key=lambda b: (b.get("created_at", ""), int(b["id"]))) if candidates else None
-            await self._update("wallets", wallet, {"balance": int(wallet["balance"]) - amount, "depleted_at": _now() if int(wallet["balance"]) - amount == 0 else wallet.get("depleted_at")}, tx)
+            balance = int(wallet["balance"]) - amount
+            await self._update("wallets", wallet, {"balance": balance, "depleted_at": _now() if balance == 0 else wallet.get("depleted_at")}, tx)
             tid = await self._next_id("wallet_transactions", tx)
             await self._insert("wallet_transactions", {"id": tid, "user_id": user_id, "amount": -amount, "kind": "bet_lock", "details": f"Apuesta en Tope #{match_id}", "created_at": _now()}, tx)
             ident = await self._next_id("bets", tx)
-            bet = {"id": ident, "match_id": match_id, "user_id": user_id, "robot_side": side, "amount": amount, "status": "matched" if opponent else "waiting", "opponent_bet_id": opponent["id"] if opponent else None, "created_at": _now(), "settled_at": None}
-            await self._insert("bets", bet, tx)
-            if opponent:
-                await self._update("bets", opponent, {"status": "matched", "opponent_bet_id": ident}, tx)
-        return {"status": "matched" if opponent else "waiting", "bet_id": ident, "opponent_user_id": opponent.get("user_id") if opponent else None, "amount": amount, "side": side}
+            await self._insert("bets", {"id": ident, "match_id": match_id, "user_id": user_id, "robot_side": side, "amount": amount, "status": "waiting", "opponent_bet_id": None, "created_at": _now(), "settled_at": None}, tx)
+        return {"status": "waiting", "bet_id": ident, "opponent_user_id": None, "amount": amount, "side": side}
 
     async def raise_bet(self, bet_id: int, user_id: int, new_amount: int) -> dict[str, Any]:
         """Aumenta una apuesta pendiente cobrando solo la diferencia."""

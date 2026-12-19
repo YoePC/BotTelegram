@@ -709,3 +709,63 @@ class AppwriteDatabase:
             await self._update("payment_methods", method, {"is_active": bool(active)}, tx)
             await self._audit(admin_id, "toggle_payment_method", method_id, "active" if active else "inactive", tx)
         return True
+
+
+    async def create_deposit_request(
+        self, user_id: int, payment_method_id: int, currency: str,
+        amount_minor: int, reference: str,
+    ) -> int:
+        currency = currency.upper()
+        reference = reference.strip()
+        if currency not in {"USD", "DOP", "CUP"} or amount_minor <= 0:
+            raise ValueError("Moneda o importe no válido.")
+        if not reference or len(reference) > 160:
+            raise ValueError("La referencia es obligatoria y debe tener 160 caracteres o menos.")
+        async with self._transaction() as tx:
+            method = await self._one("payment_methods", "id", payment_method_id, tx)
+            if not method or not method.get("is_active") or method.get("currency") != currency:
+                raise ValueError("El método ya no está disponible para esa moneda.")
+            ident = await self._next_id("deposit_requests", tx)
+            await self._insert("deposit_requests", {
+                "id": ident, "user_id": user_id, "payment_method_id": payment_method_id,
+                "currency": currency, "amount_minor": amount_minor, "reference": reference,
+                "proof_file_id": "", "status": "pending_review", "reviewed_by": None,
+                "review_note": "", "created_at": _now(), "reviewed_at": None,
+            }, tx)
+        return ident
+
+    async def list_deposit_requests(self, status: str | None = None, limit: int = 30) -> list[dict[str, Any]]:
+        allowed = {"pending_review", "verified", "rejected"}
+        if status is not None and status not in allowed:
+            raise ValueError("Estado de solicitud no válido.")
+        requests = await self._rows("deposit_requests")
+        methods = {int(row["id"]): row for row in await self._rows("payment_methods")}
+        users = {int(row["telegram_id"]): row for row in await self._rows("users")}
+        if status:
+            requests = [row for row in requests if row.get("status") == status]
+        requests.sort(key=lambda row: int(row["id"]), reverse=True)
+        output = []
+        for row in requests[:max(1, min(int(limit), 100))]:
+            user = users.get(int(row["user_id"]), {})
+            method = methods.get(int(row["payment_method_id"]), {})
+            output.append({
+                **row, "username": user.get("username"), "first_name": user.get("first_name", ""),
+                "display_name": user.get("display_name"), "method_name": method.get("name", "Método eliminado"),
+            })
+        return output
+
+    async def review_deposit_request(
+        self, request_id: int, status: str, admin_id: int, note: str = "",
+    ) -> bool:
+        if status not in {"verified", "rejected"}:
+            raise ValueError("La revisión debe ser verified o rejected.")
+        async with self._transaction() as tx:
+            request = await self._one("deposit_requests", "id", request_id, tx)
+            if not request or request.get("status") != "pending_review":
+                return False
+            await self._update("deposit_requests", request, {
+                "status": status, "reviewed_by": admin_id,
+                "review_note": note.strip()[:1000], "reviewed_at": _now(),
+            }, tx)
+            await self._audit(admin_id, "review_deposit_request", request_id, status, tx)
+        return True

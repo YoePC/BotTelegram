@@ -21,6 +21,7 @@ def admin_keyboard() -> ReplyKeyboardMarkup:
         keyboard=[
             [KeyboardButton(text="🏠 Inicio"), KeyboardButton(text="📋 Topes")],
             [KeyboardButton(text="🏆 Competencias"), KeyboardButton(text="📊 Comisiones")],
+            [KeyboardButton(text="👥 Usuarios")],
             [KeyboardButton(text="➕ Crear Tope"), KeyboardButton(text="❔ Ayuda")],
         ],
         resize_keyboard=True,
@@ -48,6 +49,8 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
     async def show_admin_dashboard(target, answer_callback=None) -> None:
         matches = await db.list_matches()
         competitions = await db.list_competitions(include_all=True)
+        total_users = await db.count_users()
+        banned_users = await db.count_users(banned_only=True)
         scheduled = [item for item in matches if item["status"] == "scheduled"]
         live = [item for item in matches if item["status"] == "live"]
         finished = [item for item in matches if item["status"] == "finished"]
@@ -62,6 +65,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
                 InlineKeyboardButton(text=f"🏆 Competencias ({len(competitions)})", callback_data="admincompetitions"),
             ],
             [InlineKeyboardButton(text="📊 Comisiones", callback_data="admincomm")],
+            [InlineKeyboardButton(text=f"👥 Usuarios ({total_users}) · 🚫 Baneados ({banned_users})", callback_data="adminusers:all:0")],
             [InlineKeyboardButton(text="🔄 Actualizar", callback_data="adminhome")],
         ]
         text = (
@@ -70,7 +74,8 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             f"🗓 Programados: {len(scheduled)}\n"
             f"🔴 En vivo: {len(live)}\n"
             f"🏁 Finalizados: {len(finished)}\n"
-            f"🏆 Competencias: {len(competitions)}\n\n"
+            f"🏆 Competencias: {len(competitions)}\n"
+            f"👥 Usuarios: {total_users} · 🚫 Baneados: {banned_users}\n\n"
             "Selecciona una sección para gestionar el torneo."
         )
         if isinstance(target, Message):
@@ -103,6 +108,179 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
                 [InlineKeyboardButton(text="➕ Crear Tope", callback_data="admincreate")],
             ])
         )
+
+    @dp.message(F.text == "👥 Usuarios")
+    async def admin_users_menu(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ No autorizado.")
+            return
+        await show_users_page(message, "all", 0)
+
+    async def show_users_page(target, status: str, offset: int = 0, answer_callback: bool = False) -> None:
+        banned_only = True if status == "banned" else None
+        users = await db.list_users(limit=8, offset=offset, banned_only=banned_only)
+        total = await db.count_users(banned_only=banned_only)
+        lines = ["👥 USUARIOS DEL BOT", f"Total: {total}", ""]
+        rows = [
+            [
+                InlineKeyboardButton(text="👥 Todos", callback_data="adminusers:all:0"),
+                InlineKeyboardButton(text="🚫 Baneados", callback_data="adminusers:banned:0"),
+            ]
+        ]
+        if not users:
+            lines.append("No hay usuarios en esta sección.")
+        for user in users:
+            display = user["display_name"] or user["first_name"] or "Sin nombre"
+            username = f"@{user['username']}" if user["username"] else "Sin @usuario"
+            state = "🚫 BANEADO" if bool(user["is_banned"]) else "🟢 Activo"
+            lines.append(f"{display} · {state}\n{username} · ID: {user['telegram_id']}")
+            rows.append([InlineKeyboardButton(
+                text=f"{'🚫' if bool(user['is_banned']) else '👤'} {str(display)[:25]} · {user['telegram_id']}",
+                callback_data=f"adminuser:{user['telegram_id']}",
+            )])
+        nav = []
+        if offset > 0:
+            nav.append(InlineKeyboardButton(text="⬅️ Anterior", callback_data=f"adminusers:{status}:{max(0, offset - 8)}"))
+        if offset + 8 < total:
+            nav.append(InlineKeyboardButton(text="Siguiente ➡️", callback_data=f"adminusers:{status}:{offset + 8}"))
+        if nav:
+            rows.append(nav)
+        rows.append([InlineKeyboardButton(text="⬅️ Volver al panel", callback_data="adminhome")])
+        markup = InlineKeyboardMarkup(inline_keyboard=rows)
+        text = "\n".join(lines)
+        if isinstance(target, Message):
+            await target.answer(text, reply_markup=markup)
+        else:
+            await target.message.edit_text(text, reply_markup=markup)
+            if answer_callback:
+                await target.answer()
+
+    @dp.callback_query(F.data.startswith("adminusers:"))
+    async def admin_users_page_callback(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        try:
+            _, status, raw_offset = callback.data.split(":")
+            offset = int(raw_offset)
+            if status not in ("all", "banned") or offset < 0:
+                raise ValueError
+        except (ValueError, AttributeError):
+            await callback.answer("Filtro no válido.", show_alert=True)
+            return
+        await show_users_page(callback, status, offset, answer_callback=True)
+
+    @dp.callback_query(F.data.startswith("adminuser:"))
+    async def admin_user_detail_callback(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        try:
+            user_id = int(callback.data.split(":", 1)[1])
+        except (ValueError, AttributeError):
+            await callback.answer("Usuario no válido.", show_alert=True)
+            return
+        user = await db.get_user(user_id)
+        if not user:
+            await callback.answer("Usuario no encontrado.", show_alert=True)
+            return
+        display = user["display_name"] or user["first_name"] or "Sin nombre"
+        username = f"@{user['username']}" if user["username"] else "No configurado"
+        banned = bool(user["is_banned"])
+        rows = []
+        if banned:
+            rows.append([InlineKeyboardButton(text="♻️ Desbanear usuario", callback_data=f"adminuserunban:{user_id}")])
+        else:
+            rows.append([InlineKeyboardButton(text="🚫 Banear usuario", callback_data=f"adminuserban:{user_id}")])
+        rows.append([InlineKeyboardButton(text="⬅️ Volver a usuarios", callback_data="adminusers:all:0")])
+        await callback.message.edit_text(
+            "👤 DETALLES DEL USUARIO\n\n"
+            f"Nombre público: {display}\n"
+            f"Nombre de Telegram: {user['first_name']}\n"
+            f"Usuario: {username}\n"
+            f"ID: {user_id}\n"
+            f"Estado: {'🚫 BANEADO' if banned else '🟢 ACTIVO'}",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        )
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("adminuserban:"))
+    async def admin_user_ban_prompt(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        try:
+            user_id = int(callback.data.split(":", 1)[1])
+        except (ValueError, AttributeError):
+            await callback.answer("Usuario no válido.", show_alert=True)
+            return
+        if user_id in settings.admin_ids:
+            await callback.answer("No puedes banear a un administrador.", show_alert=True)
+            return
+        user = await db.get_user(user_id)
+        if not user:
+            await callback.answer("Usuario no encontrado.", show_alert=True)
+            return
+        display = user["display_name"] or user["first_name"] or str(user_id)
+        await callback.message.edit_text(
+            f"⚠️ ¿Confirmas banear a {display} (ID {user_id})?\n"
+            "No podrá utilizar el bot público. Sus datos y saldo se conservarán.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="🚫 Sí, banear", callback_data=f"adminuserbanconfirm:{user_id}")],
+                [InlineKeyboardButton(text="Cancelar", callback_data=f"adminuser:{user_id}")],
+            ]),
+        )
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("adminuserbanconfirm:"))
+    async def admin_user_ban_confirm(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        try:
+            user_id = int(callback.data.split(":", 1)[1])
+        except (ValueError, AttributeError):
+            await callback.answer("Usuario no válido.", show_alert=True)
+            return
+        if user_id in settings.admin_ids:
+            await callback.answer("No puedes banear a un administrador.", show_alert=True)
+            return
+        changed = await db.set_user_banned(user_id, True)
+        if not changed:
+            await callback.answer("Usuario no encontrado.", show_alert=True)
+            return
+        await callback.message.edit_text(
+            f"🚫 Usuario {user_id} baneado correctamente.\n"
+            "Sus apuestas, saldo e historial se conservaron.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="👥 Volver a usuarios", callback_data="adminusers:all:0")],
+                [InlineKeyboardButton(text="🏠 Panel", callback_data="adminhome")],
+            ]),
+        )
+        await callback.answer("Usuario baneado.")
+
+    @dp.callback_query(F.data.startswith("adminuserunban:"))
+    async def admin_user_unban_callback(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        try:
+            user_id = int(callback.data.split(":", 1)[1])
+        except (ValueError, AttributeError):
+            await callback.answer("Usuario no válido.", show_alert=True)
+            return
+        changed = await db.set_user_banned(user_id, False)
+        if not changed:
+            await callback.answer("Usuario no encontrado.", show_alert=True)
+            return
+        await callback.message.edit_text(
+            f"🟢 Usuario {user_id} desbaneado. Ya puede utilizar el bot público.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="👥 Volver a usuarios", callback_data="adminusers:all:0")],
+                [InlineKeyboardButton(text="🏠 Panel", callback_data="adminhome")],
+            ]),
+        )
+        await callback.answer("Usuario desbaneado.")
 
     @dp.message(F.text == "🏆 Competencias")
     async def admin_competitions_menu(message: Message) -> None:

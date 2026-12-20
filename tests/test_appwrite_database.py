@@ -13,7 +13,7 @@ class MemoryStore:
         self.tables = {name: {} for name in (
             "users", "matches", "streams", "results", "audit_logs", "competitions",
             "robots", "competition_robots", "wallets", "bets",
-            "wallet_transactions", "bet_commissions", "payment_methods", "deposit_requests", "payout_destinations",
+            "wallet_transactions", "bet_commissions", "payment_methods", "deposit_requests", "payout_destinations", "cash_accounts", "cash_ledger", "payout_requests",
         )}
 
     @asynccontextmanager

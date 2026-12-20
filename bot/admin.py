@@ -1232,6 +1232,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if not item:
             await callback.answer("No se encontró el destino activo.", show_alert=True)
             return
+        await db.audit_payout_destination_access(callback.from_user.id, int(raw_id))
         owner = item.get("display_name") or item.get("first_name") or "Usuario"
         details = item["details"]
         if item["kind"] == "zelle":

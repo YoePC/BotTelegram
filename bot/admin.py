@@ -43,7 +43,7 @@ def admin_keyboard() -> ReplyKeyboardMarkup:
             [KeyboardButton(text="🏠 Inicio"), KeyboardButton(text="📋 Topes")],
             [KeyboardButton(text="🏆 Competencias"), KeyboardButton(text="📊 Comisiones")],
             [KeyboardButton(text="👥 Usuarios"), KeyboardButton(text="💳 Métodos de pago")],
-            [KeyboardButton(text="💵 Depósitos")],
+            [KeyboardButton(text="💵 Depósitos"), KeyboardButton(text="🏦 Destinos de cobro")],
             [KeyboardButton(text="➕ Crear Tope"), KeyboardButton(text="❔ Ayuda")],
         ],
         resize_keyboard=True,
@@ -1191,6 +1191,61 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
     async def ask_payment_method_field(message: Message, admin_id: int, field: str, prompt: str) -> None:
         payment_method_drafts[admin_id]["step"] = field
         await message.answer(prompt + "\n\nEscribe /cancelar para abandonar el registro.")
+
+
+    @dp.message(Command("destinos_cobro"))
+    @dp.message(F.text == "🏦 Destinos de cobro")
+    async def admin_payout_destinations(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ No autorizado.")
+            return
+        items = await db.list_payout_destinations_for_admin(50)
+        if not items:
+            await message.answer("No hay destinos de cobro registrados.")
+            return
+        rows = []
+        for item in items:
+            owner = item.get("display_name") or item.get("first_name") or f"Usuario {item['user_id']}"
+            rows.append([InlineKeyboardButton(
+                text=f"#{item['id']} · {owner[:18]} · {item['kind']} · {item['currency']}",
+                callback_data=f"adminpayout:view:{item['id']}",
+            )])
+        await message.answer(
+            "🏦 DESTINOS DE COBRO\nSelecciona un registro para consultar sus datos completos. "
+            "Esta información solo se muestra en el chat privado de administradores.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        )
+
+    @dp.callback_query(F.data.startswith("adminpayout:view:"))
+    async def admin_view_payout_destination(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("⛔ No autorizado.", show_alert=True)
+            return
+        if not callback.data or not callback.message:
+            await callback.answer()
+            return
+        raw_id = callback.data.rsplit(":", 1)[-1]
+        if not raw_id.isascii() or not raw_id.isdecimal() or not 1 <= int(raw_id) <= 2_147_483_647:
+            await callback.answer("Destino no válido.", show_alert=True)
+            return
+        item = await db.get_payout_destination_for_admin(int(raw_id))
+        if not item:
+            await callback.answer("No se encontró el destino activo.", show_alert=True)
+            return
+        owner = item.get("display_name") or item.get("first_name") or "Usuario"
+        details = item["details"]
+        if item["kind"] == "zelle":
+            destination = f"Contacto Zelle: {details['zelle_contact']}"
+        else:
+            destination = f"Banco: {details['bank_name']}\nNúmero de cuenta: {details['account_number']}"
+        await callback.message.answer(
+            "🔐 DATOS DE COBRO — SOLO ADMINISTRACIÓN\n"
+            f"Registro: #{item['id']}\nUsuario: {owner} (ID {item['user_id']})\n"
+            f"Titular: {item['holder_name']}\nMoneda: {item['currency']}\n{destination}\n\n"
+            "Usa estos datos únicamente para una operación autorizada. "
+            "No se ha creado ni pagado ningún retiro.",
+        )
+        await callback.answer("Datos mostrados en el chat privado.")
 
     @dp.message(Command("metodos"))
     @dp.message(F.text == "💳 Métodos de pago")

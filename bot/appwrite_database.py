@@ -769,6 +769,22 @@ class AppwriteDatabase:
             output.append({k: v for k, v in row.items() if k not in {"details", "_row_id"}} | {"masked_details": masked})
         return output
 
+
+    async def list_payout_destinations_for_admin(self, limit: int = 50) -> list[dict[str, Any]]:
+        import json
+        users = {int(r["telegram_id"]): r for r in await self._rows("users")}
+        rows = sorted(await self._rows("payout_destinations"), key=lambda r: int(r["id"]), reverse=True)
+        output = []
+        for row in rows[:max(1, min(int(limit), 100))]:
+            user = users.get(int(row["user_id"]), {})
+            output.append({
+                **row, "username": user.get("username"),
+                "first_name": user.get("first_name", ""),
+                "display_name": user.get("display_name"),
+                "details": json.loads(decrypt_payment_details(row["details"])),
+            })
+        return output
+
     async def get_payout_destination_for_admin(self, destination_id: int) -> dict[str, Any] | None:
         import json
         row = await self._one("payout_destinations", "id", destination_id)

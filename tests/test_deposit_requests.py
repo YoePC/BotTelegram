@@ -31,6 +31,14 @@ class DepositRequestTests(unittest.IsolatedAsyncioTestCase):
         saved = next(item for item in methods if item["id"] == method_id)
         self.assertEqual(saved["recipient_details"], "4111 1111 1111 1111")
 
+
+    async def test_zelle_requires_usd(self):
+        with self.assertRaises(ValueError):
+            await self.db.create_payment_method(
+                "Zelle", "zelle", "DOP",
+                "Envía al correo indicado", "Titular", "pagos@example.com", 9001,
+            )
+
     async def test_deposit_request_is_pending_and_does_not_credit_wallet(self):
         wallet_before = await self.db.get_wallet(10101)
         request_id = await self.db.create_deposit_request(

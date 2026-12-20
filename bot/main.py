@@ -1340,12 +1340,16 @@ async def run_user_bot(settings, db) -> None:
             await callback.answer()
             return
         user = await db.get_user(callback.from_user.id)
+        if not user:
+            await callback.answer("No se encontró tu perfil.", show_alert=True)
+            return
+        username = f"@{user['username']}" if user["username"] else "No configurado"
         await callback.message.answer(
             "👤 TU PERFIL\n"
             f"Nombre público: {user['display_name'] or 'Sin configurar'}\n"
             f"Nombre de Telegram: {user['first_name']}\n"
-            f"Usuario: @{user['username']}" if user and user["username"] else
-            f"👤 TU PERFIL\nNombre público: {user['display_name'] or 'Sin configurar'}\nNombre de Telegram: {user['first_name'] if user else ''}",
+            f"Usuario: {username}\n"
+            f"ID: {user['telegram_id']}",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="✏️ Cambiar mi nombre", callback_data="profile:rename")],
                 [InlineKeyboardButton(text="💳 Mis destinos de cobro", callback_data="profile:payouts")],

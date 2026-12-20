@@ -770,6 +770,11 @@ class AppwriteDatabase:
         return output
 
 
+
+    async def audit_payout_destination_access(self, admin_id: int, destination_id: int) -> None:
+        async with self._transaction() as tx:
+            await self._audit(admin_id, "view_payout_destination", destination_id, "Consulta administrativa de destino de cobro", tx)
+
     async def list_payout_destinations_for_admin(self, limit: int = 50) -> list[dict[str, Any]]:
         import json
         users = {int(r["telegram_id"]): r for r in await self._rows("users")}

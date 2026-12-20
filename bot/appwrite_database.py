@@ -753,7 +753,12 @@ class AppwriteDatabase:
 
     async def list_user_payout_destinations(self, user_id: int) -> list[dict[str, Any]]:
         import json
-        rows = [r for r in await self._query_rows("payout_destinations", {"user_id": user_id})]
+        # Defense in depth: enforce ownership in Python as well as in the
+        # Appwrite query, so a store/mock that ignores filters cannot leak rows.
+        rows = [
+            r for r in await self._query_rows("payout_destinations", {"user_id": user_id})
+            if int(r.get("user_id", -1)) == int(user_id)
+        ]
         output = []
         for row in sorted(rows, key=lambda r: int(r["id"]), reverse=True):
             payload = json.loads(decrypt_payment_details(row["details"]))

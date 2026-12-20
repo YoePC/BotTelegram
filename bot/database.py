@@ -1210,6 +1210,25 @@ class Database:
             output.append(item)
         return output
 
+
+    async def list_payout_destinations_for_admin(self, limit: int = 50) -> list[dict[str, Any]]:
+        import json
+        async with self.connect() as db:
+            cursor = await db.execute(
+                """SELECT d.*, u.username, u.first_name, u.display_name
+                   FROM payout_destinations d LEFT JOIN users u
+                   ON u.telegram_id = d.user_id
+                   ORDER BY d.id DESC LIMIT ?""",
+                (max(1, min(int(limit), 100)),),
+            )
+            rows = await cursor.fetchall()
+        output = []
+        for row in rows:
+            item = dict(row)
+            item["details"] = json.loads(decrypt_payment_details(item["details"]))
+            output.append(item)
+        return output
+
     async def get_payout_destination_for_admin(self, destination_id: int) -> dict[str, Any] | None:
         """Solo debe llamarse desde handlers administrativos autorizados."""
         import json

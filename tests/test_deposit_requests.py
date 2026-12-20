@@ -143,5 +143,39 @@ class DepositRequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(verified[0]["reviewed_by"], 9001)
 
 
+    async def test_verified_deposit_credits_cash_ledger_once_not_virtual_wallet(self):
+        request_id = await self.db.create_deposit_request(10101, self.method_id, "USD", 12550, "REF-CASH-1")
+        wallet_before = (await self.db.get_wallet(10101))["balance"]
+        self.assertTrue(await self.db.review_deposit_request(request_id, "verified", 9001, "Confirmado"))
+        self.assertFalse(await self.db.review_deposit_request(request_id, "verified", 9001, "Duplicado"))
+        cash = await self.db.get_cash_balance(10101, "USD")
+        self.assertEqual(cash, {"balance_minor": 12550, "reserved_minor": 0, "available_minor": 12550})
+        self.assertEqual((await self.db.get_wallet(10101))["balance"], wallet_before)
+        async with self.db.connect() as conn:
+            count = await (await conn.execute("SELECT COUNT(*) AS n FROM cash_ledger WHERE idempotency_key=?", (f"deposit:{request_id}",))).fetchone()
+        self.assertEqual(count["n"], 1)
+
+    async def test_payout_reservation_rejection_and_payment_are_atomic(self):
+        request_id = await self.db.create_deposit_request(10101, self.method_id, "USD", 50000, "REF-CASH-2")
+        await self.db.review_deposit_request(request_id, "verified", 9001)
+        destination = await self.db.create_payout_destination(10101, "zelle", "USD", "Cliente", zelle_contact="cliente@example.com")
+        payout_id = await self.db.create_payout_request(10101, destination, 20000)
+        self.assertEqual(await self.db.get_cash_balance(10101, "USD"), {"balance_minor":50000,"reserved_minor":20000,"available_minor":30000})
+        self.assertTrue(await self.db.review_payout_request(payout_id, 9001, "approved"))
+        self.assertFalse(await self.db.review_payout_request(payout_id, 9001, "approved"))
+        self.assertTrue(await self.db.review_payout_request(payout_id, 9001, "paid", payment_reference="BANK-REF-77"))
+        self.assertFalse(await self.db.review_payout_request(payout_id, 9001, "paid", payment_reference="BANK-REF-77"))
+        self.assertEqual(await self.db.get_cash_balance(10101, "USD"), {"balance_minor":30000,"reserved_minor":0,"available_minor":30000})
+
+    async def test_payout_rejection_releases_reservation(self):
+        request_id = await self.db.create_deposit_request(10101, self.method_id, "USD", 9000, "REF-CASH-3")
+        await self.db.review_deposit_request(request_id, "verified", 9001)
+        destination = await self.db.create_payout_destination(10101, "zelle", "USD", "Cliente", zelle_contact="cliente@example.com")
+        payout_id = await self.db.create_payout_request(10101, destination, 4000)
+        self.assertTrue(await self.db.review_payout_request(payout_id, 9001, "rejected", "No aprobado"))
+        self.assertFalse(await self.db.review_payout_request(payout_id, 9001, "rejected"))
+        self.assertEqual(await self.db.get_cash_balance(10101, "USD"), {"balance_minor":9000,"reserved_minor":0,"available_minor":9000})
+
+
 if __name__ == "__main__":
     unittest.main()

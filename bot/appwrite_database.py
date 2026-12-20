@@ -44,6 +44,7 @@ TABLE_COLUMNS = {
     "bet_commissions": {"id", "match_id", "bet_id", "amount", "created_at"},
     "payment_methods": {"id", "name", "kind", "currency", "instructions", "recipient_label", "recipient_details", "is_active", "created_by", "created_at"},
     "deposit_requests": {"id", "user_id", "payment_method_id", "currency", "amount_minor", "reference", "proof_file_id", "status", "reviewed_by", "review_note", "created_at", "reviewed_at"},
+    "payout_destinations": {"id", "user_id", "kind", "currency", "holder_name", "details", "is_active", "created_at", "updated_at"},
 }
 
 
@@ -717,6 +718,74 @@ class AppwriteDatabase:
             await self._audit(admin_id, "toggle_payment_method", method_id, "active" if active else "inactive", tx)
         return True
 
+
+
+    async def create_payout_destination(
+        self, user_id: int, kind: str, currency: str, holder_name: str,
+        bank_name: str = "", account_number: str = "", zelle_contact: str = "",
+    ) -> int:
+        import json
+        kind, currency, holder_name = kind.strip().lower(), currency.strip().upper(), holder_name.strip()
+        if kind not in {"bank_account", "zelle"} or currency not in {"USD", "DOP", "CUP"}:
+            raise ValueError("Tipo o moneda no válidos.")
+        if kind == "zelle":
+            if currency != "USD":
+                raise ValueError("Zelle solo admite USD.")
+            contact = zelle_contact.strip()
+            if not (re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", contact) or re.fullmatch(r"\+?[0-9() .-]{7,20}", contact)):
+                raise ValueError("Escribe un correo o teléfono Zelle válido.")
+            payload = {"zelle_contact": contact}
+        else:
+            account = re.sub(r"[\s-]", "", account_number)
+            if not bank_name.strip() or not re.fullmatch(r"[A-Za-z0-9]{5,34}", account):
+                raise ValueError("Banco o número de cuenta no válido.")
+            payload = {"bank_name": bank_name.strip()[:100], "account_number": account}
+        if not 2 <= len(holder_name) <= 100:
+            raise ValueError("El nombre del titular debe tener entre 2 y 100 caracteres.")
+        async with self._transaction() as tx:
+            ident = await self._next_id("payout_destinations", tx)
+            await self._insert("payout_destinations", {
+                "id": ident, "user_id": user_id, "kind": kind, "currency": currency,
+                "holder_name": holder_name, "details": encrypt_payment_details(json.dumps(payload, ensure_ascii=False)),
+                "is_active": True, "created_at": _now(), "updated_at": _now(),
+            }, tx)
+        return ident
+
+    async def list_user_payout_destinations(self, user_id: int) -> list[dict[str, Any]]:
+        import json
+        rows = [r for r in await self._query_rows("payout_destinations", {"user_id": user_id})]
+        output = []
+        for row in sorted(rows, key=lambda r: int(r["id"]), reverse=True):
+            if not row.get("is_active") and row.get("is_active") is not False:
+                continue
+            payload = json.loads(decrypt_payment_details(row["details"]))
+            if row["kind"] == "zelle":
+                contact = payload["zelle_contact"]
+                if "@" in contact:
+                    left, domain = contact.split("@", 1)
+                    masked = (left[:1] + "***@" + domain) if left else "***@" + domain
+                else:
+                    masked = "***" + re.sub(r"\D", "", contact)[-4:]
+            else:
+                masked = f"{payload['bank_name']} ····{payload['account_number'][-4:]}"
+            output.append({k: v for k, v in row.items() if k not in {"details", "_row_id"}} | {"masked_details": masked})
+        return output
+
+    async def get_payout_destination_for_admin(self, destination_id: int) -> dict[str, Any] | None:
+        import json
+        row = await self._one("payout_destinations", "id", destination_id)
+        if not row or not row.get("is_active"):
+            return None
+        row["details"] = json.loads(decrypt_payment_details(row["details"]))
+        return row
+
+    async def deactivate_payout_destination(self, user_id: int, destination_id: int) -> bool:
+        async with self._transaction() as tx:
+            row = await self._one("payout_destinations", "id", destination_id, tx)
+            if not row or int(row.get("user_id", 0)) != user_id or not row.get("is_active"):
+                return False
+            await self._update("payout_destinations", row, {"is_active": False, "updated_at": _now()}, tx)
+        return True
 
     async def create_deposit_request(
         self, user_id: int, payment_method_id: int, currency: str,

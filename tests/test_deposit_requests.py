@@ -32,6 +32,48 @@ class DepositRequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved["recipient_details"], "4111 1111 1111 1111")
 
 
+
+    async def test_payout_destination_is_encrypted_and_only_owner_sees_masked_value(self):
+        destination_id = await self.db.create_payout_destination(
+            10101, "bank_account", "USD", "Cliente Test",
+            bank_name="Banco de Prueba", account_number="1234567890123456",
+        )
+        async with self.db.connect() as conn:
+            stored = await (await conn.execute(
+                "SELECT details FROM payout_destinations WHERE id = ?", (destination_id,)
+            )).fetchone()
+        self.assertNotIn("1234567890123456", stored["details"])
+        own = await self.db.list_user_payout_destinations(10101)
+        other = await self.db.list_user_payout_destinations(20202)
+        self.assertEqual(len(own), 1)
+        self.assertEqual(own[0]["masked_details"], "Banco de Prueba ····3456")
+        self.assertNotIn("details", own[0])
+        self.assertEqual(other, [])
+        admin_view = await self.db.get_payout_destination_for_admin(destination_id)
+        self.assertEqual(admin_view["details"]["account_number"], "1234567890123456")
+
+    async def test_zelle_payout_destination_is_usd_and_masked(self):
+        destination_id = await self.db.create_payout_destination(
+            10101, "zelle", "USD", "Cliente Test",
+            zelle_contact="cliente@example.com",
+        )
+        own = await self.db.list_user_payout_destinations(10101)
+        self.assertEqual(own[0]["masked_details"], "c***@example.com")
+        with self.assertRaises(ValueError):
+            await self.db.create_payout_destination(
+                10101, "zelle", "DOP", "Cliente Test",
+                zelle_contact="cliente@example.com",
+            )
+
+    async def test_user_can_only_deactivate_own_destination(self):
+        destination_id = await self.db.create_payout_destination(
+            10101, "zelle", "USD", "Cliente Test",
+            zelle_contact="cliente@example.com",
+        )
+        self.assertFalse(await self.db.deactivate_payout_destination(20202, destination_id))
+        self.assertTrue(await self.db.deactivate_payout_destination(10101, destination_id))
+        self.assertFalse(await self.db.deactivate_payout_destination(10101, destination_id))
+
     async def test_zelle_requires_usd(self):
         with self.assertRaises(ValueError):
             await self.db.create_payment_method(

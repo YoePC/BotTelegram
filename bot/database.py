@@ -157,6 +157,20 @@ class Database:
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
 
+                CREATE TABLE IF NOT EXISTS payout_destinations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL REFERENCES users(telegram_id) ON DELETE CASCADE,
+                    kind TEXT NOT NULL CHECK(kind IN ('bank_account', 'zelle')),
+                    currency TEXT NOT NULL CHECK(currency IN ('USD', 'DOP', 'CUP')),
+                    holder_name TEXT NOT NULL,
+                    details TEXT NOT NULL,
+                    is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0, 1)),
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_payout_destinations_user
+                    ON payout_destinations(user_id, is_active, id);
+
                 CREATE TABLE IF NOT EXISTS deposit_requests (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     user_id INTEGER NOT NULL REFERENCES users(telegram_id),
@@ -1132,6 +1146,90 @@ class Database:
             await db.commit()
             return True
 
+
+
+    async def create_payout_destination(
+        self, user_id: int, kind: str, currency: str, holder_name: str,
+        bank_name: str = "", account_number: str = "", zelle_contact: str = "",
+    ) -> int:
+        """Guarda un destino de cobro cifrado, asociado exclusivamente al usuario."""
+        import json
+        kind = kind.strip().lower()
+        currency = currency.strip().upper()
+        holder_name = holder_name.strip()
+        if kind not in {"bank_account", "zelle"} or currency not in {"USD", "DOP", "CUP"}:
+            raise ValueError("Tipo o moneda no válidos.")
+        if kind == "zelle":
+            if currency != "USD":
+                raise ValueError("Zelle solo admite USD.")
+            contact = zelle_contact.strip()
+            if not (re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", contact) or re.fullmatch(r"\+?[0-9() .-]{7,20}", contact)):
+                raise ValueError("Escribe un correo o teléfono Zelle válido.")
+            payload = {"zelle_contact": contact}
+        else:
+            account = re.sub(r"[\s-]", "", account_number)
+            if not bank_name.strip() or not re.fullmatch(r"[A-Za-z0-9]{5,34}", account):
+                raise ValueError("Banco o número de cuenta no válido (5 a 34 caracteres alfanuméricos).")
+            payload = {"bank_name": bank_name.strip()[:100], "account_number": account}
+        if not 2 <= len(holder_name) <= 100:
+            raise ValueError("El nombre del titular debe tener entre 2 y 100 caracteres.")
+        encrypted = encrypt_payment_details(json.dumps(payload, ensure_ascii=False))
+        async with self.connect() as db:
+            cursor = await db.execute(
+                "INSERT INTO payout_destinations (user_id, kind, currency, holder_name, details) VALUES (?, ?, ?, ?, ?)",
+                (user_id, kind, currency, holder_name, encrypted),
+            )
+            await db.commit()
+            return int(cursor.lastrowid)
+
+    async def list_user_payout_destinations(self, user_id: int) -> list[dict[str, Any]]:
+        """Devuelve solo destinos propios y enmascarados; nunca entrega secretos."""
+        import json
+        async with self.connect() as db:
+            cursor = await db.execute(
+                "SELECT id, kind, currency, holder_name, details, is_active, created_at FROM payout_destinations WHERE user_id = ? ORDER BY id DESC",
+                (user_id,),
+            )
+            rows = await cursor.fetchall()
+        output = []
+        for row in rows:
+            item = dict(row)
+            payload = json.loads(decrypt_payment_details(item.pop("details")))
+            if item["kind"] == "zelle":
+                contact = payload["zelle_contact"]
+                if "@" in contact:
+                    left, domain = contact.split("@", 1)
+                    masked = (left[:1] + "***@" + domain) if left else "***@" + domain
+                else:
+                    digits = re.sub(r"\D", "", contact)
+                    masked = "***" + digits[-4:]
+            else:
+                account = payload["account_number"]
+                masked = f"{payload['bank_name']} ····{account[-4:]}"
+            item["masked_details"] = masked
+            output.append(item)
+        return output
+
+    async def get_payout_destination_for_admin(self, destination_id: int) -> dict[str, Any] | None:
+        """Solo debe llamarse desde handlers administrativos autorizados."""
+        import json
+        async with self.connect() as db:
+            cursor = await db.execute("SELECT * FROM payout_destinations WHERE id = ? AND is_active = 1", (destination_id,))
+            row = await cursor.fetchone()
+        if not row:
+            return None
+        item = dict(row)
+        item["details"] = json.loads(decrypt_payment_details(item["details"]))
+        return item
+
+    async def deactivate_payout_destination(self, user_id: int, destination_id: int) -> bool:
+        async with self.connect() as db:
+            cursor = await db.execute(
+                "UPDATE payout_destinations SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND is_active = 1",
+                (destination_id, user_id),
+            )
+            await db.commit()
+            return cursor.rowcount == 1
 
     async def create_deposit_request(
         self, user_id: int, payment_method_id: int, currency: str,

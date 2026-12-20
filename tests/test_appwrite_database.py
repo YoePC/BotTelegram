@@ -427,6 +427,24 @@ class AppwriteDatabaseTests(unittest.TestCase):
         asyncio.run(run())
 
 
+    def test_appwrite_cash_ledger_credits_verified_deposit_and_reserves_payout(self):
+        async def run():
+            await self.db.register_user(707, "cash", "Cash User")
+            method = await self.db.create_payment_method("Transfer", "transferencia", "USD", "Pay", "Owner", "account", 9001)
+            deposit = await self.db.create_deposit_request(707, method, "USD", 25000, "CASH-REF-1")
+            self.assertTrue(await self.db.review_deposit_request(deposit, "verified", 9001))
+            self.assertFalse(await self.db.review_deposit_request(deposit, "verified", 9001))
+            self.assertEqual(await self.db.get_cash_balance(707, "USD"), {"balance_minor":25000,"reserved_minor":0,"available_minor":25000})
+            dest = await self.db.create_payout_destination(707, "zelle", "USD", "Cash User", zelle_contact="cash@example.com")
+            payout = await self.db.create_payout_request(707, dest, 10000)
+            self.assertEqual(await self.db.get_cash_balance(707, "USD"), {"balance_minor":25000,"reserved_minor":10000,"available_minor":15000})
+            self.assertTrue(await self.db.review_payout_request(payout, 9001, "approved"))
+            self.assertTrue(await self.db.review_payout_request(payout, 9001, "paid", payment_reference="EXT-REF-1"))
+            self.assertFalse(await self.db.review_payout_request(payout, 9001, "paid", payment_reference="EXT-REF-1"))
+            self.assertEqual(await self.db.get_cash_balance(707, "USD"), {"balance_minor":15000,"reserved_minor":0,"available_minor":15000})
+        asyncio.run(run())
+
+
 class BettingTimeTests(unittest.TestCase):
     def test_only_future_scheduled_times_accept_bets(self):
         from datetime import datetime

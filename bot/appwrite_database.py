@@ -25,7 +25,7 @@ TABLES = (
     "users", "matches", "streams", "results", "audit_logs", "competitions",
     "robots", "competition_robots", "wallets", "bets",
     "wallet_transactions", "bet_commissions", "payment_methods", "deposit_requests",
-    "payout_destinations",
+    "payout_destinations", "cash_accounts", "cash_ledger", "payout_requests",
 )
 
 # Columnas de negocio válidas. Appwrite también devuelve metadatos de fila
@@ -46,6 +46,9 @@ TABLE_COLUMNS = {
     "payment_methods": {"id", "name", "kind", "currency", "instructions", "recipient_label", "recipient_details", "is_active", "created_by", "created_at"},
     "deposit_requests": {"id", "user_id", "payment_method_id", "currency", "amount_minor", "reference", "proof_file_id", "status", "reviewed_by", "review_note", "created_at", "reviewed_at"},
     "payout_destinations": {"id", "user_id", "kind", "currency", "holder_name", "details", "is_active", "created_at", "updated_at"},
+    "cash_accounts": {"id", "user_id", "currency", "balance_minor", "reserved_minor", "updated_at"},
+    "cash_ledger": {"id", "user_id", "currency", "amount_minor", "kind", "reference_type", "reference_id", "idempotency_key", "created_at"},
+    "payout_requests": {"id", "user_id", "destination_id", "currency", "amount_minor", "destination_snapshot", "status", "requested_at", "reviewed_by", "reviewed_at", "review_note", "paid_by", "paid_at", "payment_reference"},
 }
 
 
@@ -872,9 +875,78 @@ class AppwriteDatabase:
             request = await self._one("deposit_requests", "id", request_id, tx)
             if not request or request.get("status") != "pending_review":
                 return False
+            if status == "verified":
+                key = f"deposit:{request_id}"
+                existing = await self._query_rows("cash_ledger", {"idempotency_key": key}, tx)
+                if not existing:
+                    accounts = await self._query_rows("cash_accounts", {"user_id": int(request["user_id"]), "currency": request["currency"]}, tx)
+                    if accounts:
+                        account = accounts[0]
+                        await self._update("cash_accounts", account, {"balance_minor": int(account["balance_minor"]) + int(request["amount_minor"]), "updated_at": _now()}, tx)
+                    else:
+                        ident = await self._next_id("cash_accounts", tx)
+                        await self._insert("cash_accounts", {"id": ident, "user_id": int(request["user_id"]), "currency": request["currency"], "balance_minor": int(request["amount_minor"]), "reserved_minor": 0, "updated_at": _now()}, tx)
+                    ledger_id = await self._next_id("cash_ledger", tx)
+                    await self._insert("cash_ledger", {"id": ledger_id, "user_id": int(request["user_id"]), "currency": request["currency"], "amount_minor": int(request["amount_minor"]), "kind": "deposit_credit", "reference_type": "deposit", "reference_id": request_id, "idempotency_key": key, "created_at": _now()}, tx)
             await self._update("deposit_requests", request, {
                 "status": status, "reviewed_by": admin_id,
                 "review_note": note.strip()[:1000], "reviewed_at": _now(),
             }, tx)
             await self._audit(admin_id, "review_deposit_request", request_id, status, tx)
         return True
+
+    async def get_cash_balance(self, user_id: int, currency: str) -> dict[str, int]:
+        if currency not in {"USD", "DOP", "CUP"}: raise ValueError("Moneda no válida.")
+        rows = await self._query_rows("cash_accounts", {"user_id": user_id, "currency": currency})
+        row = rows[0] if rows else {}
+        balance, reserved = int(row.get("balance_minor", 0)), int(row.get("reserved_minor", 0))
+        return {"balance_minor": balance, "reserved_minor": reserved, "available_minor": balance-reserved}
+
+    async def create_payout_request(self, user_id: int, destination_id: int, amount_minor: int) -> int:
+        if isinstance(amount_minor, bool) or not isinstance(amount_minor, int) or amount_minor <= 0: raise ValueError("El importe debe ser un entero positivo en unidades menores.")
+        async with self._transaction() as tx:
+            dest = await self._one("payout_destinations", "id", destination_id, tx)
+            if not dest or int(dest.get("user_id", -1)) != user_id or not dest.get("is_active"): raise ValueError("Destino no disponible.")
+            accounts = await self._query_rows("cash_accounts", {"user_id": user_id, "currency": dest["currency"]}, tx)
+            account = accounts[0] if accounts else None
+            if not account or int(account["balance_minor"])-int(account["reserved_minor"]) < amount_minor: raise ValueError("Saldo disponible insuficiente.")
+            import json
+            snapshot={"kind":dest["kind"],"currency":dest["currency"],"holder_name":dest["holder_name"],"details":decrypt_payment_details(dest["details"])}
+            ident=await self._next_id("payout_requests",tx)
+            await self._insert("payout_requests", {"id":ident,"user_id":user_id,"destination_id":destination_id,"currency":dest["currency"],"amount_minor":amount_minor,"destination_snapshot":encrypt_payment_details(json.dumps(snapshot,ensure_ascii=False)),"status":"pending_review","requested_at":_now(),"reviewed_by":None,"reviewed_at":None,"review_note":"","paid_by":None,"paid_at":None,"payment_reference":""},tx)
+            await self._update("cash_accounts",account,{"reserved_minor":int(account["reserved_minor"])+amount_minor,"updated_at":_now()},tx)
+            lid=await self._next_id("cash_ledger",tx)
+            await self._insert("cash_ledger",{"id":lid,"user_id":user_id,"currency":dest["currency"],"amount_minor":-amount_minor,"kind":"payout_reserve","reference_type":"payout","reference_id":ident,"idempotency_key":f"payout_reserve:{ident}","created_at":_now()},tx)
+        return ident
+
+    async def list_payout_requests(self, status: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        allowed={"pending_review","approved","paid","rejected","cancelled"}
+        if status is not None and status not in allowed: raise ValueError("Estado no válido.")
+        rows=await self._rows("payout_requests")
+        if status: rows=[r for r in rows if r.get("status")==status]
+        return sorted(rows,key=lambda r:int(r["id"]),reverse=True)[:max(1,min(int(limit),100))]
+
+    async def review_payout_request(self, request_id: int, admin_id: int, action: str, note: str = "", payment_reference: str = "") -> bool:
+        if action not in {"approved","rejected","paid"}: raise ValueError("Acción no válida.")
+        async with self._transaction() as tx:
+            req=await self._one("payout_requests","id",request_id,tx)
+            if not req: return False
+            accounts=await self._query_rows("cash_accounts",{"user_id":int(req["user_id"]),"currency":req["currency"]},tx)
+            if not accounts: return False
+            account=accounts[0]; amount=int(req["amount_minor"])
+            if action=="approved":
+                if req["status"]!="pending_review": return False
+                await self._update("payout_requests",req,{"status":"approved","reviewed_by":admin_id,"reviewed_at":_now(),"review_note":note.strip()[:1000]},tx)
+            elif action=="rejected":
+                if req["status"] not in {"pending_review","approved"} or int(account["reserved_minor"])<amount: return False
+                await self._update("cash_accounts",account,{"reserved_minor":int(account["reserved_minor"])-amount,"updated_at":_now()},tx)
+                await self._update("payout_requests",req,{"status":"rejected","reviewed_by":admin_id,"reviewed_at":_now(),"review_note":note.strip()[:1000]},tx)
+                lid=await self._next_id("cash_ledger",tx); await self._insert("cash_ledger",{"id":lid,"user_id":int(req["user_id"]),"currency":req["currency"],"amount_minor":amount,"kind":"payout_release","reference_type":"payout","reference_id":request_id,"idempotency_key":f"payout_release:{request_id}","created_at":_now()},tx)
+            else:
+                if req["status"]!="approved" or not payment_reference.strip() or int(account["balance_minor"])<amount or int(account["reserved_minor"])<amount: return False
+                await self._update("cash_accounts",account,{"balance_minor":int(account["balance_minor"])-amount,"reserved_minor":int(account["reserved_minor"])-amount,"updated_at":_now()},tx)
+                await self._update("payout_requests",req,{"status":"paid","paid_by":admin_id,"paid_at":_now(),"payment_reference":payment_reference.strip()[:200]},tx)
+                lid=await self._next_id("cash_ledger",tx); await self._insert("cash_ledger",{"id":lid,"user_id":int(req["user_id"]),"currency":req["currency"],"amount_minor":-amount,"kind":"payout_paid","reference_type":"payout","reference_id":request_id,"idempotency_key":f"payout_paid:{request_id}","created_at":_now()},tx)
+            await self._audit(admin_id,"review_payout_request",request_id,action,tx)
+        return True
+

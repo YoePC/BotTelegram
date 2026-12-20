@@ -317,6 +317,7 @@ async def run_user_bot(settings, db) -> None:
     dp.callback_query.outer_middleware(BannedUserGuard(db))
     pending_display_names: set[int] = set()
     deposit_drafts: dict[int, dict[str, object]] = {}
+    payout_drafts: dict[int, dict[str, str]] = {}
     async def register(message: Message) -> None:
         if message.from_user:
             await db.register_user(
@@ -1307,6 +1308,139 @@ async def run_user_bot(settings, db) -> None:
             )
         await message.answer("\n".join(lines))
 
+
+    @dp.callback_query(F.data == "profile:payouts")
+    async def show_payout_destinations(callback: CallbackQuery) -> None:
+        if not callback.from_user or not callback.message:
+            await callback.answer()
+            return
+        items = await db.list_user_payout_destinations(callback.from_user.id)
+        lines = ["💳 MIS DESTINOS DE COBRO"]
+        if not items:
+            lines.append("Todavía no has registrado destinos.")
+        for item in items:
+            state = "Activo" if item["is_active"] else "Inactivo"
+            lines.append(
+                f"\n#{item['id']} · {'Zelle' if item['kind'] == 'zelle' else 'Cuenta bancaria'}"
+                f"\nTitular: {item['holder_name']} · {item['currency']}"
+                f"\nDestino: {item['masked_details']} · {state}"
+            )
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="➕ Añadir cuenta bancaria", callback_data="payout:add:bank_account")],
+            [InlineKeyboardButton(text="➕ Añadir Zelle", callback_data="payout:add:zelle")],
+            *[[InlineKeyboardButton(text=f"Desactivar #{item['id']}", callback_data=f"payout:disable:{item['id']}")] for item in items if item["is_active"]],
+            [InlineKeyboardButton(text="⬅️ Volver al perfil", callback_data="profile:back")],
+        ])
+        await callback.message.answer("\n".join(lines), reply_markup=keyboard)
+        await callback.answer()
+
+    @dp.callback_query(F.data == "profile:back")
+    async def profile_back(callback: CallbackQuery) -> None:
+        if not callback.from_user or not callback.message:
+            await callback.answer()
+            return
+        user = await db.get_user(callback.from_user.id)
+        await callback.message.answer(
+            "👤 TU PERFIL\n"
+            f"Nombre público: {user['display_name'] or 'Sin configurar'}\n"
+            f"Nombre de Telegram: {user['first_name']}\n"
+            f"Usuario: @{user['username']}" if user and user["username"] else
+            f"👤 TU PERFIL\nNombre público: {user['display_name'] or 'Sin configurar'}\nNombre de Telegram: {user['first_name'] if user else ''}",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="✏️ Cambiar mi nombre", callback_data="profile:rename")],
+                [InlineKeyboardButton(text="💳 Mis destinos de cobro", callback_data="profile:payouts")],
+            ]),
+        )
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("payout:add:"))
+    async def begin_payout_destination(callback: CallbackQuery) -> None:
+        if not callback.from_user or not callback.message or not callback.data:
+            await callback.answer()
+            return
+        kind = callback.data.rsplit(":", 1)[-1]
+        if kind not in {"bank_account", "zelle"}:
+            await callback.answer("Tipo no válido.", show_alert=True)
+            return
+        payout_drafts[callback.from_user.id] = {"kind": kind, "step": "holder"}
+        await callback.message.answer("Escribe el nombre completo del titular de la cuenta o Zelle (2 a 100 caracteres).")
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("payout:disable:"))
+    async def disable_payout_destination(callback: CallbackQuery) -> None:
+        if not callback.from_user or not callback.data:
+            await callback.answer()
+            return
+        destination_id = parse_positive_callback_int(callback.data.rsplit(":", 1)[-1])
+        if destination_id is None:
+            await callback.answer("Destino no válido.", show_alert=True)
+            return
+        ok = await db.deactivate_payout_destination(callback.from_user.id, destination_id)
+        await callback.answer("Destino desactivado." if ok else "No se encontró tu destino activo.", show_alert=True)
+
+    @dp.message(lambda message: bool(message.from_user and message.from_user.id in payout_drafts))
+    async def receive_payout_destination_data(message: Message) -> None:
+        if not message.from_user or not message.text:
+            return
+        user_id = message.from_user.id
+        draft = payout_drafts[user_id]
+        value = message.text.strip()
+        if value.startswith("/cancelar"):
+            payout_drafts.pop(user_id, None)
+            await message.answer("Registro cancelado.")
+            return
+        step = draft["step"]
+        if step == "holder":
+            if not 2 <= len(value) <= 100:
+                await message.answer("Nombre no válido. Escribe entre 2 y 100 caracteres.")
+                return
+            draft["holder_name"] = value
+            if draft["kind"] == "zelle":
+                draft["step"] = "contact"
+                await message.answer("Escribe el correo electrónico o teléfono asociado a Zelle. Zelle solo admite USD.")
+            else:
+                draft["step"] = "bank"
+                await message.answer("Escribe el nombre del banco.")
+            return
+        if step == "bank":
+            if not 2 <= len(value) <= 100:
+                await message.answer("Nombre de banco no válido.")
+                return
+            draft["bank_name"] = value
+            draft["step"] = "account"
+            await message.answer("Escribe el número de cuenta bancaria (5 a 34 caracteres alfanuméricos). No envíes tarjeta, CVV, PIN ni contraseñas.")
+            return
+        if step == "account":
+            draft["account_number"] = value
+            draft["step"] = "currency"
+            await message.answer("Escribe la moneda de la cuenta: USD, DOP o CUP.")
+            return
+        if step == "contact":
+            draft["zelle_contact"] = value
+            draft["currency"] = "USD"
+        elif step == "currency":
+            currency = value.upper()
+            if currency not in {"USD", "DOP", "CUP"}:
+                await message.answer("Moneda no válida. Escribe USD, DOP o CUP.")
+                return
+            draft["currency"] = currency
+        try:
+            destination_id = await db.create_payout_destination(
+                user_id=user_id, kind=draft["kind"], currency=draft["currency"],
+                holder_name=draft["holder_name"], bank_name=draft.get("bank_name", ""),
+                account_number=draft.get("account_number", ""),
+                zelle_contact=draft.get("zelle_contact", ""),
+            )
+        except ValueError as error:
+            await message.answer(f"❌ {error}")
+            return
+        payout_drafts.pop(user_id, None)
+        await message.answer(
+            f"✅ Destino #{destination_id} guardado de forma cifrada. "
+            "En tu perfil solo se mostrará una versión enmascarada. "
+            "Este registro no crea saldo ni solicita un retiro."
+        )
+
     @dp.message(F.text == "👤 Mi perfil")
     @dp.message(Command("perfil"))
     async def profile(message: Message) -> None:
@@ -1317,7 +1451,8 @@ async def run_user_bot(settings, db) -> None:
         username = f"@{user['username']}" if user["username"] else "No configurado"
         display_name = user["display_name"] or "Sin configurar"
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="✏️ Cambiar mi nombre", callback_data="profile:rename")]
+            [InlineKeyboardButton(text="✏️ Cambiar mi nombre", callback_data="profile:rename")],
+            [InlineKeyboardButton(text="💳 Mis destinos de cobro", callback_data="profile:payouts")]
         ])
         await message.answer(
             "👤 TU PERFIL\n"

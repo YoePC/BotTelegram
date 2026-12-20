@@ -756,8 +756,6 @@ class AppwriteDatabase:
         rows = [r for r in await self._query_rows("payout_destinations", {"user_id": user_id})]
         output = []
         for row in sorted(rows, key=lambda r: int(r["id"]), reverse=True):
-            if not row.get("is_active") and row.get("is_active") is not False:
-                continue
             payload = json.loads(decrypt_payment_details(row["details"]))
             if row["kind"] == "zelle":
                 contact = payload["zelle_contact"]

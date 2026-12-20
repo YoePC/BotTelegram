@@ -39,3 +39,62 @@ depósitos y no permite solicitar ni pagar retiros. El saldo heredado de GalloFi
 son puntos virtuales y no debe tratarse como dinero. Los retiros y reembolsos
 monetarios requieren primero un ledger multimoneda con reservas atómicas,
 conciliación, autorización administrativa e idempotencia.
+
+
+## Ledger monetario y solicitudes de retiro (Appwrite)
+
+La fase de ledger agrega tres tablas adicionales. Créelas antes de iniciar el bot con Appwrite:
+
+### `cash_accounts`
+
+| Columna | Tipo | Requerido | Configuración |
+|---|---|---:|---|
+| `id` | Integer | Sí | ID secuencial único |
+| `user_id` | Integer | Sí | Telegram ID |
+| `currency` | Varchar(3) | Sí | USD, DOP o CUP |
+| `balance_minor` | Integer | Sí | Predeterminado 0 |
+| `reserved_minor` | Integer | Sí | Predeterminado 0 |
+| `updated_at` | Varchar(40) | Sí | ISO-8601 |
+
+Índices: `id` único, `user_id`, `currency`. La combinación usuario/moneda debe ser única.
+
+### `cash_ledger`
+
+| Columna | Tipo | Requerido | Configuración |
+|---|---|---:|---|
+| `id` | Integer | Sí | ID secuencial único |
+| `user_id` | Integer | Sí | Telegram ID |
+| `currency` | Varchar(3) | Sí | USD, DOP o CUP |
+| `amount_minor` | Integer | Sí | Movimiento firmado, nunca cero |
+| `kind` | Varchar(40) | Sí | Tipo de movimiento |
+| `reference_type` | Varchar(32) | Sí | Tipo de referencia |
+| `reference_id` | Integer | Sí | ID de la operación |
+| `idempotency_key` | Varchar(120) | Sí | Único; impide duplicados |
+| `created_at` | Varchar(40) | Sí | ISO-8601 |
+
+Índices: `id` único, `user_id`, `idempotency_key` único.
+
+### `payout_requests`
+
+| Columna | Tipo | Requerido | Configuración |
+|---|---|---:|---|
+| `id` | Integer | Sí | ID secuencial único |
+| `user_id` | Integer | Sí | Telegram ID |
+| `destination_id` | Integer | Sí | ID del destino personal |
+| `currency` | Varchar(3) | Sí | USD, DOP o CUP |
+| `amount_minor` | Integer | Sí | Importe positivo en unidades menores |
+| `destination_snapshot` | Varchar(8192) | Sí | JSON cifrado Fernet |
+| `status` | Varchar(24) | Sí | pending_review, approved, paid, rejected o cancelled |
+| `requested_at` | Varchar(40) | Sí | ISO-8601 |
+| `reviewed_by` | Integer | No | ID del administrador |
+| `reviewed_at` | Varchar(40) | No | ISO-8601 |
+| `review_note` | Varchar(1000) | Sí | Texto; predeterminado vacío |
+| `paid_by` | Integer | No | ID del administrador que confirmó el pago |
+| `paid_at` | Varchar(40) | No | ISO-8601 |
+| `payment_reference` | Varchar(200) | Sí | Referencia externa; predeterminado vacío |
+
+Índices: `id` único, `user_id`, `status`, `destination_id`.
+
+Todas estas tablas deben ser accesibles únicamente mediante la API key del servidor. No concedas permisos de lectura/escritura a usuarios finales. Conserva el índice único de `idempotency_key` para que los créditos y pagos no puedan contabilizarse dos veces.
+
+**Importante:** los importes se guardan como enteros en unidades menores (por ejemplo, centavos), separados por moneda. La aprobación de un retiro solo mantiene la reserva; el saldo se descuenta al registrar el pago con referencia bancaria. El ledger de dinero permanece separado de los puntos virtuales de apuestas. Esta entrega implementa las operaciones de backend, pero no habilita aún un botón público de retiro ni ejecuta transferencias bancarias automáticamente.

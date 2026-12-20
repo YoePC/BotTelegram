@@ -1211,6 +1211,15 @@ class Database:
         return output
 
 
+
+    async def audit_payout_destination_access(self, admin_id: int, destination_id: int) -> None:
+        async with self.connect() as db:
+            await db.execute(
+                "INSERT INTO audit_logs (admin_id, action, target_id, details) VALUES (?, ?, ?, ?)",
+                (admin_id, "view_payout_destination", destination_id, "Consulta administrativa de destino de cobro"),
+            )
+            await db.commit()
+
     async def list_payout_destinations_for_admin(self, limit: int = 50) -> list[dict[str, Any]]:
         import json
         async with self.connect() as db:

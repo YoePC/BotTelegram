@@ -74,6 +74,22 @@ class DepositRequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.db.deactivate_payout_destination(10101, destination_id))
         self.assertFalse(await self.db.deactivate_payout_destination(10101, destination_id))
 
+
+    async def test_admin_access_to_payout_details_is_audited(self):
+        destination_id = await self.db.create_payout_destination(
+            10101, "zelle", "USD", "Cliente Test",
+            zelle_contact="cliente@example.com",
+        )
+        details = await self.db.get_payout_destination_for_admin(destination_id)
+        self.assertEqual(details["details"]["zelle_contact"], "cliente@example.com")
+        await self.db.audit_payout_destination_access(9001, destination_id)
+        async with self.db.connect() as conn:
+            row = await (await conn.execute(
+                "SELECT admin_id, action, target_id FROM audit_logs WHERE action = 'view_payout_destination'"
+            )).fetchone()
+        self.assertEqual(row["admin_id"], 9001)
+        self.assertEqual(row["target_id"], destination_id)
+
     async def test_zelle_requires_usd(self):
         with self.assertRaises(ValueError):
             await self.db.create_payment_method(

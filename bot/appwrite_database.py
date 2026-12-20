@@ -25,6 +25,7 @@ TABLES = (
     "users", "matches", "streams", "results", "audit_logs", "competitions",
     "robots", "competition_robots", "wallets", "bets",
     "wallet_transactions", "bet_commissions", "payment_methods", "deposit_requests",
+    "payout_destinations",
 )
 
 # Columnas de negocio válidas. Appwrite también devuelve metadatos de fila
@@ -91,7 +92,7 @@ def _now() -> str:
 
 
 class AppwriteDatabase:
-    """Implementación de Database sobre las 12 tablas existentes de Appwrite."""
+    """Implementación de Database sobre las tablas existentes de Appwrite."""
 
     def __init__(self, store: AppwriteStore):
         self.store = store

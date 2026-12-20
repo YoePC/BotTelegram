@@ -171,6 +171,46 @@ class Database:
                 CREATE INDEX IF NOT EXISTS idx_payout_destinations_user
                     ON payout_destinations(user_id, is_active, id);
 
+
+                CREATE TABLE IF NOT EXISTS cash_accounts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL REFERENCES users(telegram_id),
+                    currency TEXT NOT NULL CHECK(currency IN ('USD', 'DOP', 'CUP')),
+                    balance_minor INTEGER NOT NULL DEFAULT 0 CHECK(balance_minor >= 0),
+                    reserved_minor INTEGER NOT NULL DEFAULT 0 CHECK(reserved_minor >= 0 AND reserved_minor <= balance_minor),
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(user_id, currency)
+                );
+                CREATE TABLE IF NOT EXISTS cash_ledger (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL REFERENCES users(telegram_id),
+                    currency TEXT NOT NULL CHECK(currency IN ('USD', 'DOP', 'CUP')),
+                    amount_minor INTEGER NOT NULL CHECK(amount_minor != 0),
+                    kind TEXT NOT NULL,
+                    reference_type TEXT NOT NULL,
+                    reference_id INTEGER NOT NULL,
+                    idempotency_key TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_cash_ledger_user ON cash_ledger(user_id, currency, id);
+                CREATE TABLE IF NOT EXISTS payout_requests (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL REFERENCES users(telegram_id),
+                    destination_id INTEGER NOT NULL REFERENCES payout_destinations(id),
+                    currency TEXT NOT NULL CHECK(currency IN ('USD', 'DOP', 'CUP')),
+                    amount_minor INTEGER NOT NULL CHECK(amount_minor > 0),
+                    destination_snapshot TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending_review' CHECK(status IN ('pending_review', 'approved', 'paid', 'rejected', 'cancelled')),
+                    requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    reviewed_by INTEGER,
+                    reviewed_at TEXT,
+                    review_note TEXT NOT NULL DEFAULT '',
+                    paid_by INTEGER,
+                    paid_at TEXT,
+                    payment_reference TEXT NOT NULL DEFAULT ''
+                );
+                CREATE INDEX IF NOT EXISTS idx_payout_requests_status ON payout_requests(status, id);
+
                 CREATE TABLE IF NOT EXISTS deposit_requests (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     user_id INTEGER NOT NULL REFERENCES users(telegram_id),
@@ -1317,17 +1357,90 @@ class Database:
         if status not in {"verified", "rejected"}:
             raise ValueError("La revisión debe ser verified o rejected.")
         async with self.connect() as db:
-            cursor = await db.execute(
-                """UPDATE deposit_requests
-                   SET status = ?, reviewed_by = ?, review_note = ?, reviewed_at = CURRENT_TIMESTAMP
+            await db.execute("BEGIN IMMEDIATE")
+            request = await (await db.execute("SELECT * FROM deposit_requests WHERE id = ?", (request_id,))).fetchone()
+            if not request or request["status"] != "pending_review":
+                await db.rollback()
+                return False
+            if status == "verified":
+                key = f"deposit:{request_id}"
+                existing = await (await db.execute("SELECT id FROM cash_ledger WHERE idempotency_key = ?", (key,))).fetchone()
+                if not existing:
+                    account = await (await db.execute("SELECT * FROM cash_accounts WHERE user_id = ? AND currency = ?", (request["user_id"], request["currency"]))).fetchone()
+                    if account:
+                        await db.execute("UPDATE cash_accounts SET balance_minor = balance_minor + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (request["amount_minor"], account["id"]))
+                    else:
+                        await db.execute("INSERT INTO cash_accounts (user_id, currency, balance_minor) VALUES (?, ?, ?)", (request["user_id"], request["currency"], request["amount_minor"]))
+                    await db.execute("INSERT INTO cash_ledger (user_id,currency,amount_minor,kind,reference_type,reference_id,idempotency_key) VALUES (?,?,?,?,?,?,?)", (request["user_id"],request["currency"],request["amount_minor"],"deposit_credit","deposit",request_id,key))
+            await db.execute(
+                """UPDATE deposit_requests SET status = ?, reviewed_by = ?, review_note = ?, reviewed_at = CURRENT_TIMESTAMP
                    WHERE id = ? AND status = 'pending_review'""",
                 (status, admin_id, note.strip()[:1000], request_id),
             )
-            if cursor.rowcount != 1:
-                return False
             await db.execute(
                 "INSERT INTO audit_logs (admin_id, action, target_id, details) VALUES (?, ?, ?, ?)",
                 (admin_id, "review_deposit_request", request_id, status),
             )
             await db.commit()
             return True
+
+    async def get_cash_balance(self, user_id: int, currency: str) -> dict[str, int]:
+        if currency not in {"USD", "DOP", "CUP"}:
+            raise ValueError("Moneda no válida.")
+        async with self.connect() as db:
+            row = await (await db.execute("SELECT balance_minor, reserved_minor FROM cash_accounts WHERE user_id=? AND currency=?", (user_id, currency))).fetchone()
+            balance = int(row["balance_minor"]) if row else 0
+            reserved = int(row["reserved_minor"]) if row else 0
+            return {"balance_minor": balance, "reserved_minor": reserved, "available_minor": balance-reserved}
+
+    async def create_payout_request(self, user_id: int, destination_id: int, amount_minor: int) -> int:
+        if isinstance(amount_minor, bool) or not isinstance(amount_minor, int) or amount_minor <= 0:
+            raise ValueError("El importe debe ser un entero positivo en unidades menores.")
+        async with self.connect() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            dest = await (await db.execute("SELECT * FROM payout_destinations WHERE id=? AND user_id=? AND is_active=1", (destination_id,user_id))).fetchone()
+            if not dest:
+                await db.rollback(); raise ValueError("Destino no disponible.")
+            account = await (await db.execute("SELECT * FROM cash_accounts WHERE user_id=? AND currency=?", (user_id,dest["currency"]))).fetchone()
+            if not account or account["balance_minor"]-account["reserved_minor"] < amount_minor:
+                await db.rollback(); raise ValueError("Saldo disponible insuficiente.")
+            snapshot = {"kind":dest["kind"],"currency":dest["currency"],"holder_name":dest["holder_name"],"details":decrypt_payment_details(dest["details"])}
+            cursor = await db.execute("INSERT INTO payout_requests (user_id,destination_id,currency,amount_minor,destination_snapshot) VALUES (?,?,?,?,?)", (user_id,destination_id,dest["currency"],amount_minor,encrypt_payment_details(__import__("json").dumps(snapshot, ensure_ascii=False))))
+            ident=int(cursor.lastrowid)
+            await db.execute("UPDATE cash_accounts SET reserved_minor=reserved_minor+?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (amount_minor,account["id"]))
+            await db.execute("INSERT INTO cash_ledger (user_id,currency,amount_minor,kind,reference_type,reference_id,idempotency_key) VALUES (?,?,?,?,?,?,?)", (user_id,dest["currency"],-amount_minor,"payout_reserve","payout",ident,f"payout_reserve:{ident}"))
+            await db.commit()
+            return ident
+
+    async def list_payout_requests(self, status: str | None = None, limit: int = 50) -> list[Any]:
+        allowed={"pending_review","approved","paid","rejected","cancelled"}
+        if status is not None and status not in allowed: raise ValueError("Estado no válido.")
+        async with self.connect() as db:
+            query="SELECT * FROM payout_requests"; params=[]
+            if status: query+=" WHERE status=?"; params.append(status)
+            query+=" ORDER BY id DESC LIMIT ?"; params.append(max(1,min(int(limit),100)))
+            return await (await db.execute(query,params)).fetchall()
+
+    async def review_payout_request(self, request_id: int, admin_id: int, action: str, note: str = "", payment_reference: str = "") -> bool:
+        if action not in {"approved","rejected","paid"}: raise ValueError("Acción no válida.")
+        async with self.connect() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            req=await (await db.execute("SELECT * FROM payout_requests WHERE id=?",(request_id,))).fetchone()
+            if not req: await db.rollback(); return False
+            if action=="approved":
+                if req["status"]!="pending_review": await db.rollback(); return False
+                await db.execute("UPDATE payout_requests SET status='approved',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=?", (admin_id,note.strip()[:1000],request_id))
+            elif action=="rejected":
+                if req["status"] not in {"pending_review","approved"}: await db.rollback(); return False
+                await db.execute("UPDATE cash_accounts SET reserved_minor=reserved_minor-? WHERE user_id=? AND currency=? AND reserved_minor>=?",(req["amount_minor"],req["user_id"],req["currency"],req["amount_minor"]))
+                await db.execute("UPDATE payout_requests SET status='rejected',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=?", (admin_id,note.strip()[:1000],request_id))
+                await db.execute("INSERT INTO cash_ledger (user_id,currency,amount_minor,kind,reference_type,reference_id,idempotency_key) VALUES (?,?,?,?,?,?,?)",(req["user_id"],req["currency"],req["amount_minor"],"payout_release","payout",request_id,f"payout_release:{request_id}"))
+            else:
+                if req["status"]!="approved" or not payment_reference.strip(): await db.rollback(); return False
+                changed=await db.execute("UPDATE cash_accounts SET balance_minor=balance_minor-?,reserved_minor=reserved_minor-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND currency=? AND balance_minor>=? AND reserved_minor>=?",(req["amount_minor"],req["amount_minor"],req["user_id"],req["currency"],req["amount_minor"],req["amount_minor"]))
+                if changed.rowcount!=1: await db.rollback(); return False
+                await db.execute("UPDATE payout_requests SET status='paid',paid_by=?,paid_at=CURRENT_TIMESTAMP,payment_reference=? WHERE id=?",(admin_id,payment_reference.strip()[:200],request_id))
+                await db.execute("INSERT INTO cash_ledger (user_id,currency,amount_minor,kind,reference_type,reference_id,idempotency_key) VALUES (?,?,?,?,?,?,?)",(req["user_id"],req["currency"],-req["amount_minor"],"payout_paid","payout",request_id,f"payout_paid:{request_id}"))
+            await db.execute("INSERT INTO audit_logs (admin_id,action,target_id,details) VALUES (?,?,?,?)",(admin_id,"review_payout_request",request_id,action))
+            await db.commit(); return True
+

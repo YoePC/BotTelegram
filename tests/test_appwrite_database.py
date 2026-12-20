@@ -58,6 +58,31 @@ class AppwriteDatabaseTests(unittest.TestCase):
         self.db = AppwriteDatabase(self.store)
 
 
+    def test_payment_method_details_are_encrypted_in_appwrite_and_decrypted_for_display(self):
+        async def run():
+            method_id = await self.db.create_payment_method(
+                "Tarjeta BPA", "tarjeta", "CUP",
+                "Realiza la transferencia", "Titular", "9238129974278972", 9001,
+            )
+            stored = self.store.tables["payment_methods"][str(method_id)]
+            self.assertNotIn("9238129974278972", stored["recipient_details"])
+            methods = await self.db.list_payment_methods(active_only=True)
+            method = next(row for row in methods if row["id"] == method_id)
+            self.assertEqual(method["recipient_details"], "9238129974278972")
+
+        asyncio.run(run())
+
+    def test_zelle_requires_usd(self):
+        async def run():
+            with self.assertRaises(ValueError):
+                await self.db.create_payment_method(
+                    "Zelle", "zelle", "DOP",
+                    "Envía al correo indicado", "Titular", "pagos@example.com", 9001,
+                )
+
+        asyncio.run(run())
+
+
     def test_deposit_requests_are_reviewed_without_crediting_wallet(self):
         async def run():
             await self.db.register_user(303, "deposit_user", "Deposit User")

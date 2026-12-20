@@ -13,7 +13,7 @@ class MemoryStore:
         self.tables = {name: {} for name in (
             "users", "matches", "streams", "results", "audit_logs", "competitions",
             "robots", "competition_robots", "wallets", "bets",
-            "wallet_transactions", "bet_commissions", "payment_methods", "deposit_requests",
+            "wallet_transactions", "bet_commissions", "payment_methods", "deposit_requests", "payout_destinations",
         )}
 
     @asynccontextmanager
@@ -70,6 +70,26 @@ class AppwriteDatabaseTests(unittest.TestCase):
             method = next(row for row in methods if row["id"] == method_id)
             self.assertEqual(method["recipient_details"], "9238129974278972")
 
+        asyncio.run(run())
+
+
+    def test_personal_payout_destination_is_encrypted_and_owner_scoped(self):
+        async def run():
+            await self.db.register_user(501, "owner", "Owner")
+            ident = await self.db.create_payout_destination(
+                501, "bank_account", "DOP", "Titular Prueba",
+                bank_name="Banco", account_number="1234567890",
+            )
+            stored = self.store.tables["payout_destinations"][str(ident)]
+            self.assertNotIn("1234567890", stored["details"])
+            mine = await self.db.list_user_payout_destinations(501)
+            other = await self.db.list_user_payout_destinations(502)
+            self.assertEqual(mine[0]["masked_details"], "Banco ····7890")
+            self.assertEqual(other, [])
+            admin = await self.db.get_payout_destination_for_admin(ident)
+            self.assertEqual(admin["details"]["account_number"], "1234567890")
+            self.assertFalse(await self.db.deactivate_payout_destination(502, ident))
+            self.assertTrue(await self.db.deactivate_payout_destination(501, ident))
         asyncio.run(run())
 
     def test_zelle_requires_usd(self):

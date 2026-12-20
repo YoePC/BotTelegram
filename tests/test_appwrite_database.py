@@ -90,6 +90,8 @@ class AppwriteDatabaseTests(unittest.TestCase):
             self.assertEqual(admin["details"]["account_number"], "1234567890")
             self.assertFalse(await self.db.deactivate_payout_destination(502, ident))
             self.assertTrue(await self.db.deactivate_payout_destination(501, ident))
+            await self.db.audit_payout_destination_access(9001, ident)
+            self.assertEqual(self.store.tables["audit_logs"]["1"]["action"], "view_payout_destination")
         asyncio.run(run())
 
     def test_zelle_requires_usd(self):

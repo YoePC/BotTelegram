@@ -122,7 +122,7 @@ async function buildRobotLeaderboard(ctx: any, competitionId?: number, limit = 1
   }));
   rows.sort((a: any, b: any) =>
     b.wins - a.wins || b.win_rate - a.win_rate ||
-    a.losses - b.losses || a.robot_id - b.robot_id);
+    b.played - a.played || a.losses - b.losses || a.robot_id - b.robot_id);
   return rows.slice(0, limit).map((row: any, index: number) => ({ rank: index + 1, ...row }));
 }
 

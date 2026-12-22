@@ -12,6 +12,7 @@ from bot.config import load_settings
 from bot.database import Database
 from bot.appwrite_database import AppwriteDatabase
 from bot.appwrite_client import create_appwrite_store
+from bot.convex_database import ConvexDatabase
 from bot.betting_time import is_betting_time_open
 
 logging.basicConfig(

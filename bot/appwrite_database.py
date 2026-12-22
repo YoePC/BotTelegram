@@ -926,6 +926,22 @@ class AppwriteDatabase:
         if status: rows=[r for r in rows if r.get("status")==status]
         return sorted(rows,key=lambda r:int(r["id"]),reverse=True)[:max(1,min(int(limit),100))]
 
+    async def get_payout_request_for_admin(self, request_id: int, admin_id: int) -> dict[str, Any] | None:
+        """Registra el acceso y devuelve el destino snapshot descifrado solo para admins."""
+        import json
+        async with self._transaction() as tx:
+            row = await self._one("payout_requests", "id", request_id, tx)
+            if not row:
+                return None
+            await self._audit(
+                admin_id, "view_payout_request_destination", request_id,
+                "Consulta del destino asociado a una solicitud de retiro", tx,
+            )
+        row["destination_snapshot"] = json.loads(
+            decrypt_payment_details(row["destination_snapshot"])
+        )
+        return row
+
     async def review_payout_request(self, request_id: int, admin_id: int, action: str, note: str = "", payment_reference: str = "") -> bool:
         if action not in {"approved","rejected","paid"}: raise ValueError("Acción no válida.")
         async with self._transaction() as tx:

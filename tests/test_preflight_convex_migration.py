@@ -3,7 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.preflight_convex_migration import TABLES, read_sqlite, validate_data
+from scripts.preflight_convex_migration import (
+    TABLES, read_appwrite_store, read_sqlite, validate_data,
+)
 
 
 class ConvexPreflightTests(unittest.TestCase):
@@ -49,6 +51,30 @@ class ConvexPreflightTests(unittest.TestCase):
         }]
         report = validate_data(data)
         self.assertIn("deposit_credit_count_mismatch", {i["code"] for i in report["issues"]})
+
+    def test_appwrite_preflight_uses_only_read_operations(self):
+        class ReadOnlyStore:
+            def __init__(self):
+                self.read_tables = []
+
+            async def list_rows(self, table_id, **kwargs):
+                self.read_tables.append(table_id)
+                return []
+
+            async def create_row(self, *args, **kwargs):
+                raise AssertionError("El preflight no debe crear filas")
+
+            async def update_row(self, *args, **kwargs):
+                raise AssertionError("El preflight no debe actualizar filas")
+
+            async def delete_row(self, *args, **kwargs):
+                raise AssertionError("El preflight no debe borrar filas")
+
+        import asyncio
+        store = ReadOnlyStore()
+        data = asyncio.run(read_appwrite_store(store))
+        self.assertEqual(set(data), set(TABLES))
+        self.assertEqual(store.read_tables, list(TABLES))
 
     def test_sqlite_reader_opens_database_query_only(self):
         with tempfile.TemporaryDirectory() as directory:

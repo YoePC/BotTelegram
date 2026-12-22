@@ -1,0 +1,81 @@
+import unittest
+from unittest.mock import patch
+
+from bot.convex_database import ConvexDatabase
+
+
+class FakeConvexDatabase(ConvexDatabase):
+    def __init__(self):
+        super().__init__("https://example.convex.site", "test-secret", admin_id=9001)
+        self.calls = []
+
+    def _request_sync(self, method, path, *, payload=None, params=None):
+        self.calls.append((method, path, payload, params))
+        if path.endswith("/create"):
+            return {"competition_id": 31}
+        if path.endswith("/status"):
+            return {"updated": True}
+        if path.endswith("/start"):
+            return {"status": "ok", "refunded": 2}
+        if path.endswith("/result"):
+            return {"status": "ok"}
+        if path.endswith("/ban"):
+            return {"updated": True}
+        if path.endswith("/commissions"):
+            return {"total": 75, "pairs": 4}
+        if path.endswith("/profile"):
+            return {"robot": {"id": 8}, "played": 2}
+        if path.endswith("/get"):
+            return {
+                "id": 12, "user_id": 123, "kind": "zelle", "currency": "USD",
+                "encrypted_details": "ciphertext", "holder_name": "Titular",
+            }
+        return []
+
+
+class ConvexDatabaseCompatibilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_admin_and_competition_methods_match_database_contract(self):
+        db = FakeConvexDatabase()
+        self.assertEqual(await db.create_competition("Copa", "", "2026-12-23T10:00:00Z",
+                                                     "2026-12-24T10:00:00Z", 9001), 31)
+        self.assertTrue(await db.set_competition_status(31, "active", 9001))
+        self.assertTrue(await db.set_user_banned(123, True, 9001))
+        self.assertEqual(await db.get_admin_commissions(), {"total": 75, "pairs": 4})
+        self.assertEqual([call[1] for call in db.calls], [
+            "/bot/admin/competitions/create", "/bot/admin/competitions/status",
+            "/bot/admin/users/ban", "/bot/admin/bets/commissions",
+        ])
+
+    async def test_match_lifecycle_uses_compatible_return_values(self):
+        db = FakeConvexDatabase()
+        self.assertEqual(await db.set_match_live(44, 9001), ("ok", 2))
+        self.assertEqual(await db.publish_result(44, "Gallo A", "Final", 9001, 8), "ok")
+        self.assertTrue(await db.add_stream(44, "YouTube", "https://example.com/live", 9001))
+        self.assertEqual(db.calls[0][1], "/bot/admin/matches/start")
+        self.assertEqual(db.calls[1][1], "/bot/admin/matches/result")
+        self.assertEqual(db.calls[2][1], "/bot/admin/matches/streams/add")
+
+    async def test_robot_profile_and_global_ranking_routes(self):
+        db = FakeConvexDatabase()
+        self.assertEqual((await db.get_robot_profile(8))["robot"]["id"], 8)
+        self.assertEqual(await db.get_global_ranking(), [])
+        self.assertEqual(db.calls[0][1], "/bot/robots/profile")
+        self.assertEqual(db.calls[1][1], "/bot/leaderboards/global")
+
+    async def test_admin_destination_decrypts_only_in_private_adapter(self):
+        db = FakeConvexDatabase()
+        with patch("bot.payment_security.decrypt_payment_details", return_value='{"zelle_contact":"x@example.com"}') as decrypt:
+            row = await db.get_payout_destination_for_admin(12)
+        decrypt.assert_called_once_with("ciphertext")
+        self.assertEqual(row["details"], {"zelle_contact": "x@example.com"})
+        self.assertNotIn("encrypted_details", row)
+        self.assertEqual(db.calls[0][1], "/bot/admin/payout-destinations/get")
+
+    async def test_initialize_is_noop_and_does_not_select_backend(self):
+        db = FakeConvexDatabase()
+        self.assertIsNone(await db.initialize())
+        self.assertEqual(db.calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

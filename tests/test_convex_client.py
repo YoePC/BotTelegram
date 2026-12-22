@@ -34,6 +34,15 @@ class ConvexHTTPClientTests(unittest.IsolatedAsyncioTestCase):
             }, None),
         )
 
+    async def test_bet_statistics_and_results_use_private_routes(self):
+        client = FakeConvexClient()
+        await client.get_user_bet_stats(12345)
+        await client.list_results(limit=15)
+        self.assertEqual(client.calls, [
+            ("GET", "/bot/bets/user/stats", None, {"user_id": 12345}),
+            ("GET", "/bot/results/list", None, {"limit": 15}),
+        ])
+
     async def test_rejects_non_private_paths(self):
         client = FakeConvexClient()
         with self.assertRaises(ValueError):

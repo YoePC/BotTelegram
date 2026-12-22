@@ -912,8 +912,12 @@ class AppwriteDatabase:
     async def get_financial_history_item(self, user_id: int, kind: str, request_id: int) -> dict[str, Any] | None:
         if kind not in {"deposit", "payout"}: raise ValueError("Tipo no válido.")
         table = "deposit_requests" if kind == "deposit" else "payout_requests"
-        rows = await self._query_rows(table, {"id": request_id, "user_id": user_id})
-        return ({**rows[0], "kind": kind} if rows else None)
+        # Verify ownership after fetching the deterministic request row.
+        # This remains safe even if a provider/mock returns rows without applying filters.
+        row = await self._one(table, "id", request_id)
+        if not row or int(row.get("user_id", -1)) != int(user_id):
+            return None
+        return {**row, "kind": kind}
 
     async def search_financial_history(self, query: str, limit: int = 10) -> list[dict[str, Any]]:
         value = query.strip()

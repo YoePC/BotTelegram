@@ -704,6 +704,8 @@ class AppwriteDatabase:
             "title": match.get("title"),
             "status": match.get("status"),
             "scheduled_at": match.get("scheduled_at"),
+            "robot_a_id": match.get("robot_a_id"),
+            "robot_b_id": match.get("robot_b_id"),
             "competition_status": competition_status,
         }
 

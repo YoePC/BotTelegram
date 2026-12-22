@@ -19,6 +19,7 @@ export const create = internalMutation({
   args: {
     title: v.string(), game: v.string(), scheduled_at: v.string(),
     admin_id: v.number(), competition_id: v.optional(v.number()),
+    robot_a_id: v.optional(v.number()), robot_b_id: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const title = args.title.trim();
@@ -28,16 +29,41 @@ export const create = internalMutation({
     }
     if (!Number.isFinite(Date.parse(args.scheduled_at))) throw new Error("Fecha programada no válida.");
     if (!Number.isSafeInteger(args.admin_id) || args.admin_id <= 0) throw new Error("Administrador no válido.");
+    if ((args.robot_a_id === undefined) !== (args.robot_b_id === undefined)) {
+      throw new Error("Debes indicar ambos robots participantes.");
+    }
+    if (args.robot_a_id !== undefined && args.robot_a_id === args.robot_b_id) {
+      throw new Error("Los dos participantes deben ser robots distintos.");
+    }
+    let participantA: any = null;
+    let participantB: any = null;
+    if (args.robot_a_id !== undefined && args.robot_b_id !== undefined) {
+      participantA = await ctx.db.query("robots")
+        .withIndex("by_legacy_id", q => q.eq("id", args.robot_a_id!)).unique();
+      participantB = await ctx.db.query("robots")
+        .withIndex("by_legacy_id", q => q.eq("id", args.robot_b_id!)).unique();
+      if (!participantA || !participantB) return "robot_not_found";
+    }
     if (args.competition_id !== undefined) {
       const competition = await ctx.db.query("competitions")
         .withIndex("by_legacy_id", q => q.eq("id", args.competition_id!)).unique();
       if (!competition) return "competition_not_found";
       if (!["registration", "active"].includes(competition.status)) return "competition_inactive";
+      if (args.robot_a_id !== undefined && args.robot_b_id !== undefined) {
+        const [registrationA, registrationB] = await Promise.all([
+          ctx.db.query("competition_robots").withIndex("by_competition_robot", q =>
+            q.eq("competition_id", args.competition_id!).eq("robot_id", args.robot_a_id!)).unique(),
+          ctx.db.query("competition_robots").withIndex("by_competition_robot", q =>
+            q.eq("competition_id", args.competition_id!).eq("robot_id", args.robot_b_id!)).unique(),
+        ]);
+        if (!registrationA || !registrationB) return "robots_not_registered";
+      }
     }
     const id = await nextId(ctx, "matches");
     await ctx.db.insert("matches", {
       id, title, game, scheduled_at: args.scheduled_at, status: "scheduled",
       created_by: args.admin_id, created_at: now(), competition_id: args.competition_id,
+      robot_a_id: args.robot_a_id, robot_b_id: args.robot_b_id,
     });
     await audit(ctx, args.admin_id, "create_match", id, title);
     return id;
@@ -190,20 +216,46 @@ export const setLive = internalMutation({
 });
 
 export const publishResult = internalMutation({
-  args: { match_id: v.number(), winner: v.string(), details: v.string(), admin_id: v.number() },
+  args: { match_id: v.number(), winner: v.string(), details: v.string(), admin_id: v.number(), winner_robot_id: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const match = await ctx.db.query("matches")
       .withIndex("by_legacy_id", q => q.eq("id", args.match_id)).unique();
     if (!match) return "not_found";
     if (match.status === "finished") return "already_finished";
-    const parts = match.title.split(/\s+vs\.?\s+/i);
-    if (parts.length !== 2) return "invalid_match_title";
-    const left = parts[0].trim().toLocaleLowerCase();
-    const right = parts[1].trim().toLocaleLowerCase();
     const winner = args.winner.trim();
     const normalized = winner.toLocaleLowerCase();
     const draw = ["empate", "cancelado", "cancelada"].includes(normalized);
-    if (!draw && normalized !== left && normalized !== right) return "invalid_winner";
+    let left = "";
+    let right = "";
+    let winnerRobot: any = null;
+    if (match.robot_a_id !== undefined || match.robot_b_id !== undefined) {
+      if (match.robot_a_id === undefined || match.robot_b_id === undefined) return "invalid_match_participants";
+      if (draw) {
+        if (args.winner_robot_id !== undefined) return "invalid_winner";
+      } else {
+        if (args.winner_robot_id === undefined ||
+            ![match.robot_a_id, match.robot_b_id].includes(args.winner_robot_id)) return "invalid_winner";
+        winnerRobot = await ctx.db.query("robots")
+          .withIndex("by_legacy_id", q => q.eq("id", args.winner_robot_id!)).unique();
+        if (!winnerRobot) return "invalid_winner";
+        if (winner && normalized !== winnerRobot.name.trim().toLocaleLowerCase()) return "invalid_winner";
+      }
+      const robotA = await ctx.db.query("robots")
+        .withIndex("by_legacy_id", q => q.eq("id", match.robot_a_id!)).unique();
+      const robotB = await ctx.db.query("robots")
+        .withIndex("by_legacy_id", q => q.eq("id", match.robot_b_id!)).unique();
+      if (!robotA || !robotB) return "invalid_match_participants";
+      left = robotA.name.trim().toLocaleLowerCase();
+      right = robotB.name.trim().toLocaleLowerCase();
+    } else {
+      if (args.winner_robot_id !== undefined) return "invalid_winner";
+      const parts = match.title.split(/\\s+vs\\.?\\s+/i);
+      if (parts.length !== 2) return "invalid_match_title";
+      left = parts[0].trim().toLocaleLowerCase();
+      right = parts[1].trim().toLocaleLowerCase();
+      if (!draw && normalized !== left && normalized !== right) return "invalid_winner";
+    }
+    const resultWinner = winnerRobot ? winnerRobot.name : winner;
 
     const allBets = await ctx.db.query("bets")
       .withIndex("by_match", q => q.eq("match_id", args.match_id)).collect();
@@ -242,7 +294,7 @@ export const publishResult = internalMutation({
         if (!opponent || opponent.status !== "matched" || opponent.opponent_bet_id !== bet.id) {
           throw new Error("La pareja de apuestas tiene un estado inconsistente; no se publicó el resultado.");
         }
-        const winningSide = normalized === left ? "A" : "B";
+        const winningSide = winnerRobot ? (args.winner_robot_id === match.robot_a_id ? "A" : "B") : (normalized === left ? "A" : "B");
         const winnerBet = bet.robot_side === winningSide ? bet : opponent;
         const payout = Math.floor(bet.amount * 19 / 10);
         const commission = bet.amount * 2 - payout;
@@ -284,11 +336,12 @@ export const publishResult = internalMutation({
       }
     }
     await ctx.db.insert("results", {
-      id: await nextId(ctx, "results"), match_id: args.match_id, winner,
+      id: await nextId(ctx, "results"), match_id: args.match_id, winner: resultWinner,
       details: args.details, published_by: args.admin_id, created_at: now(),
+      winner_robot_id: args.winner_robot_id,
     });
-    await ctx.db.patch(match._id, { status: "finished" });
-    await audit(ctx, args.admin_id, "publish_result", args.match_id, winner);
+    await ctx.db.patch(match._id, { status: "finished", winner_robot_id: args.winner_robot_id });
+    await audit(ctx, args.admin_id, "publish_result", args.match_id, resultWinner);
     return "ok";
   },
 });

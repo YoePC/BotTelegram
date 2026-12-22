@@ -202,6 +202,50 @@ class DepositRequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await self.db.review_payout_request(payout_id, 9001, "rejected"))
         self.assertEqual(await self.db.get_cash_balance(10101, "USD"), {"balance_minor":9000,"reserved_minor":0,"available_minor":9000})
 
+    async def test_concurrent_payout_requests_cannot_overreserve_balance(self):
+        import asyncio
+
+        deposit = await self.db.create_deposit_request(10101, self.method_id, "USD", 10000, "REF-CONCURRENT")
+        await self.db.review_deposit_request(deposit, "verified", 9001)
+        destination = await self.db.create_payout_destination(
+            10101, "zelle", "USD", "Cliente", zelle_contact="cliente@example.com",
+        )
+
+        async def request():
+            try:
+                return await self.db.create_payout_request(10101, destination, 7000)
+            except ValueError:
+                return None
+
+        results = await asyncio.gather(request(), request())
+        self.assertEqual(sum(result is not None for result in results), 1)
+        self.assertEqual(
+            await self.db.get_cash_balance(10101, "USD"),
+            {"balance_minor": 10000, "reserved_minor": 7000, "available_minor": 3000},
+        )
+
+    async def test_rejection_does_not_change_status_when_reservation_is_missing(self):
+        deposit = await self.db.create_deposit_request(10101, self.method_id, "USD", 9000, "REF-BROKEN-RESERVE")
+        await self.db.review_deposit_request(deposit, "verified", 9001)
+        destination = await self.db.create_payout_destination(
+            10101, "zelle", "USD", "Cliente", zelle_contact="cliente@example.com",
+        )
+        payout_id = await self.db.create_payout_request(10101, destination, 4000)
+        async with self.db.connect() as conn:
+            await conn.execute(
+                "UPDATE cash_accounts SET reserved_minor=0 WHERE user_id=? AND currency='USD'",
+                (10101,),
+            )
+            await conn.commit()
+
+        self.assertFalse(await self.db.review_payout_request(payout_id, 9001, "rejected"))
+        rows = await self.db.list_payout_requests()
+        payout = next(row for row in rows if row["id"] == payout_id)
+        self.assertEqual(payout["status"], "pending_review")
+        self.assertEqual(await self.db.get_cash_balance(10101, "USD"), {
+            "balance_minor": 9000, "reserved_minor": 0, "available_minor": 9000,
+        })
+
 
 if __name__ == "__main__":
     unittest.main()

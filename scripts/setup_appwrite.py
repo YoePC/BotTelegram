@@ -137,28 +137,79 @@ SCHEMA: dict[str, list[tuple[str, str, bool, int | None]]] = {
         ("reviewed_by", "bigint", False, None), ("review_note", "text", False, None),
         ("created_at", "varchar", False, 32), ("reviewed_at", "varchar", False, 32),
     ],
+    "payout_destinations": [
+        ("id", "bigint", True, None), ("user_id", "bigint", True, None),
+        ("kind", "varchar", True, 32), ("currency", "varchar", True, 3),
+        ("holder_name", "varchar", True, 100), ("details", "varchar", True, 4096),
+        ("is_active", "boolean", True, None), ("created_at", "varchar", True, 40),
+        ("updated_at", "varchar", True, 40),
+    ],
+    "cash_accounts": [
+        ("id", "bigint", True, None), ("user_id", "bigint", True, None),
+        ("currency", "varchar", True, 3), ("balance_minor", "bigint", True, None),
+        ("reserved_minor", "bigint", True, None), ("updated_at", "varchar", True, 40),
+    ],
+    "cash_ledger": [
+        ("id", "bigint", True, None), ("user_id", "bigint", True, None),
+        ("currency", "varchar", True, 3), ("amount_minor", "bigint", True, None),
+        ("kind", "varchar", True, 40), ("reference_type", "varchar", True, 32),
+        ("reference_id", "bigint", True, None), ("idempotency_key", "varchar", True, 120),
+        ("created_at", "varchar", True, 40),
+    ],
+    "payout_requests": [
+        ("id", "bigint", True, None), ("user_id", "bigint", True, None),
+        ("destination_id", "bigint", True, None), ("currency", "varchar", True, 3),
+        ("amount_minor", "bigint", True, None), ("destination_snapshot", "varchar", True, 8192),
+        ("status", "varchar", True, 24), ("requested_at", "varchar", True, 40),
+        ("reviewed_by", "bigint", False, None), ("reviewed_at", "varchar", False, 40),
+        ("review_note", "varchar", True, 1000), ("paid_by", "bigint", False, None),
+        ("paid_at", "varchar", False, 40), ("payment_reference", "varchar", True, 200),
+    ],
+
 }
 
 
 # Índices para los filtros más frecuentes del backend. Appwrite los procesa
 # de forma asíncrona; crear un índice existente produce conflicto (409).
-INDEXES: dict[str, list[tuple[str, list[str]]]] = {
-    "robots": [("owner_telegram_id_idx", ["owner_telegram_id"])],
-    "competition_robots": [("competition_id_idx", ["competition_id"])],
+INDEXES: dict[str, list[tuple[str, list[str], str]]] = {
+    "robots": [("owner_telegram_id_idx", ["owner_telegram_id"], "key")],
+    "competition_robots": [("competition_id_idx", ["competition_id"], "key")],
     "bets": [
-        ("match_id_idx", ["match_id"]),
-        ("user_id_idx", ["user_id"]),
+        ("match_id_idx", ["match_id"], "key"),
+        ("user_id_idx", ["user_id"], "key"),
+    ],
+    "payout_destinations": [
+        ("id_unique", ["id"], "unique"),
+        ("user_id_idx", ["user_id"], "key"),
+        ("is_active_idx", ["is_active"], "key"),
+    ],
+    "cash_accounts": [
+        ("id_unique", ["id"], "unique"),
+        ("user_currency_unique", ["user_id", "currency"], "unique"),
+        ("user_id_idx", ["user_id"], "key"),
+        ("currency_idx", ["currency"], "key"),
+    ],
+    "cash_ledger": [
+        ("id_unique", ["id"], "unique"),
+        ("idempotency_key_unique", ["idempotency_key"], "unique"),
+        ("user_currency_idx", ["user_id", "currency"], "key"),
+    ],
+    "payout_requests": [
+        ("id_unique", ["id"], "unique"),
+        ("user_id_idx", ["user_id"], "key"),
+        ("status_idx", ["status"], "key"),
+        ("destination_id_idx", ["destination_id"], "key"),
     ],
 }
 
 
-def create_index_if_missing(service: TablesDB, table_id: str, key: str, columns: list[str]) -> None:
+def create_index_if_missing(service: TablesDB, table_id: str, key: str, columns: list[str], index_type: str = "key") -> None:
     try:
         service.create_index(
             database_id=DATABASE_ID,
             table_id=table_id,
             key=key,
-            type="key",
+            type=index_type,
             columns=columns,
         )
         print(f"    [OK] Índice creado: {key}")
@@ -250,8 +301,8 @@ def main() -> None:
             create_column_if_missing(
                 service, table_id, key, kind, required, size
             )
-        for index_key, index_columns in INDEXES.get(table_id, []):
-            create_index_if_missing(service, table_id, index_key, index_columns)
+        for index_key, index_columns, index_type in INDEXES.get(table_id, []):
+            create_index_if_missing(service, table_id, index_key, index_columns, index_type)
 
     print("\nEsquema inicial preparado.")
     print("Nota: este paso NO migra datos ni cambia el almacenamiento del bot.")

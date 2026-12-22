@@ -326,6 +326,18 @@ describe("Convex cash finance workflows", () => {
     expect(row?.payment_reference).toBe("R".repeat(200));
   });
 
+  it("rejects unsafe or inconsistent cash account values", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async ctx => {
+      await ctx.db.insert("cash_accounts", {
+        id: 1, user_id: 919, currency: "USD", balance_minor: Number.MAX_SAFE_INTEGER + 1,
+        reserved_minor: 0, updated_at: new Date().toISOString(),
+      });
+    });
+    await expect(t.query(internal.finance.getCashBalance, { user_id: 919, currency: "USD" }))
+      .rejects.toThrow(/Saldo monetario inconsistente/);
+  });
+
   it("prevents concurrent payouts from reserving more than the available balance", async () => {
     const t = convexTest(schema, modules);
     const destinationId = await t.mutation(internal.finance.createPayoutDestination, {

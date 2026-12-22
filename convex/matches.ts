@@ -240,8 +240,8 @@ export const publishResult = internalMutation({
       if (draw) {
         if (args.winner_robot_id !== undefined) return "invalid_winner";
       } else {
-        if (args.winner_robot_id === undefined ||
-            ![match.robot_a_id, match.robot_b_id].includes(args.winner_robot_id)) return "invalid_winner";
+        if (args.winner_robot_id === undefined) return "winner_robot_required";
+        if (![match.robot_a_id, match.robot_b_id].includes(args.winner_robot_id)) return "invalid_winner";
         winnerRobot = await ctx.db.query("robots")
           .withIndex("by_legacy_id", q => q.eq("id", args.winner_robot_id!)).unique();
         if (!winnerRobot) return "invalid_winner";

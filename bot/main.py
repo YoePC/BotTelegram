@@ -1727,16 +1727,28 @@ async def run_user_bot(settings, db) -> None:
         await bot.session.close()
 
 
+def build_database(settings):
+    """Construye el adaptador solicitado sin cambiar el backend predeterminado."""
+    if settings.storage_backend == "appwrite":
+        logger.info("Almacenamiento seleccionado: Appwrite TablesDB")
+        return AppwriteDatabase(create_appwrite_store(settings))
+    if settings.storage_backend == "sqlite":
+        logger.info("Almacenamiento seleccionado: SQLite (%s)", settings.database_path)
+        return Database(settings.database_path)
+    if settings.storage_backend == "convex":
+        admin_id = min(settings.bot_admin_ids) if settings.bot_admin_ids else None
+        logger.info("Almacenamiento seleccionado: Convex (deployment configurado)")
+        return ConvexDatabase(
+            settings.convex_site_url,
+            settings.bot_api_secret,
+            admin_id=admin_id,
+        )
+    raise RuntimeError("STORAGE_BACKEND debe ser 'sqlite', 'appwrite' o 'convex'.")
+
+
 async def main() -> None:
     settings = load_settings()
-    if settings.storage_backend == "appwrite":
-        db = AppwriteDatabase(create_appwrite_store(settings))
-        logger.info("Almacenamiento seleccionado: Appwrite TablesDB")
-    elif settings.storage_backend == "sqlite":
-        db = Database(settings.database_path)
-        logger.info("Almacenamiento seleccionado: SQLite (%s)", settings.database_path)
-    else:
-        raise RuntimeError("STORAGE_BACKEND debe ser 'sqlite' o 'appwrite'.")
+    db = build_database(settings)
     await db.initialize()
     from bot.admin import run_admin_bot
     logger.info("GalloFight iniciado con backend %s", settings.storage_backend)

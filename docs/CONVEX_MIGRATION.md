@@ -10,13 +10,16 @@ Esta rama prepara el backend destino, pero **todavía no cambia el almacenamient
 - No se debe configurar `STORAGE_BACKEND=convex` todavía.
 - `convex/schema.ts` es el esquema inicial de destino; debe validarse con Convex CLI antes de cualquier importación.
 - `convex/health.ts` ofrece una consulta pública no sensible para comprobar el despliegue.
+- `convex/users.ts` y `convex/robots.ts` contienen operaciones internas de dominio.
+- `convex/http.ts` expone rutas HTTP privadas para el bot; todas exigen `Authorization: Bearer <BOT_API_SECRET>`.
+- Las rutas administrativas también validan `admin_id` contra `BOT_ADMIN_IDS`, configurado como variable del deployment Convex.
 
 ## Arquitectura objetivo
 
 El bot Telegram continúa en Python/aiogram. El backend de datos será Convex:
 - Las funciones de servidor (queries, mutations y actions) se implementan en TypeScript dentro de `convex/`.
-- Python usa el cliente oficial `convex` para invocar las funciones publicadas.
-- La capa Python futura será un adaptador asíncrono que encapsule las llamadas síncronas del cliente (por ejemplo, mediante `asyncio.to_thread`) y preserve la interfaz que hoy consume `bot/main.py`.
+- El bot Python se comunicará con las rutas HTTP Actions privadas de Convex mediante `CONVEX_SITE_URL` y `BOT_API_SECRET`; las funciones de dominio permanecen internas y no son invocables directamente desde clientes públicos.
+- La capa Python futura será un adaptador asíncrono HTTP que preserve la interfaz que hoy consume `bot/main.py`.
 - Las operaciones que deban ser atómicas (apuestas, saldo virtual, verificación de depósitos, reserva/liberación/pago de retiros) se implementan como **una sola mutation** por transición. No se deben hacer secuencias de lecturas y escrituras independientes desde Python.
 
 Convex ejecuta las funciones de backend en JavaScript/TypeScript; el cliente Python permite llamar queries, mutations y actions. Referencias: https://docs.convex.dev/functions/overview y https://docs.convex.dev/quickstart/python.
@@ -49,6 +52,23 @@ Convex no declara índices únicos como restricción de esquema. Las mutations d
 - Ejecutar `npm run typecheck`.
 
 ### Fase 2 — Implementar funciones de dominio
+
+#### Primera entrega: usuarios y robots
+
+Se añadieron estas rutas privadas (todas requieren `Authorization: Bearer <BOT_API_SECRET>`):
+
+| Método | Ruta | Operación |
+|---|---|---|
+| POST | `/bot/users/register` | Registra/actualiza perfil y crea wallet virtual inicial una sola vez |
+| GET | `/bot/users/get?telegram_id=...` | Consulta perfil |
+| POST | `/bot/users/display-name` | Cambia nombre público |
+| POST | `/bot/admin/users/ban` | Bloquea/desbloquea; valida `admin_id` contra `BOT_ADMIN_IDS` y escribe auditoría |
+| POST | `/bot/robots/create` | Crea robot; impide nombre duplicado por propietario |
+| GET | `/bot/robots/list?owner_telegram_id=...` | Lista robots del propietario |
+| GET | `/bot/robots/get?robot_id=...` | Consulta robot por ID heredado |
+
+Las funciones de dominio son `internalQuery`/`internalMutation`; el secreto compartido se valida en la capa HTTP. `BOT_API_SECRET` debe existir tanto en el entorno privado del bot como en Convex. `BOT_ADMIN_IDS` debe configurarse en Convex con los IDs de administradores separados por coma. No colocar valores reales en GitHub ni compartirlos en el chat.
+
 Orden recomendado:
 1. Estado de salud, usuarios, robots y competencias.
 2. Combates, resultados, transmisiones y rankings.
@@ -101,6 +121,6 @@ En otra terminal, dentro del entorno Python:
 pip install -r requirements.txt
 ```
 
-Convex CLI solicitará autenticación y vinculará el proyecto. La URL de deployment se muestra en el dashboard y se configura como `CONVEX_URL` en el entorno del servidor. No pegues aquí tokens ni claves.
+Convex CLI solicitará autenticación y vinculará el proyecto. `CONVEX_URL` identifica el deployment y `CONVEX_SITE_URL` la base HTTP Actions; ambos se generan durante `npx convex dev`. Configura `BOT_API_SECRET` con el mismo valor en el entorno privado del bot y en Convex, y configura `BOT_ADMIN_IDS` en Convex. No pegues aquí tokens ni claves.
 
-**No ejecutes todavía un importador ni cambies el backend del bot.** Esta rama es únicamente el cimiento y el plan controlado de migración.
+Después de añadir o modificar funciones, deja `npx convex dev` activo para que publique los cambios y ejecuta `npm run typecheck` en otra terminal. **No cambies todavía `STORAGE_BACKEND` ni ejecutes un importador.**

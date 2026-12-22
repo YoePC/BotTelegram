@@ -183,6 +183,10 @@ describe("Convex betting and wallet flows", () => {
       scheduled_at: new Date(Date.now() + 86400000).toISOString(),
       admin_id: 999, robot_a_id: robotA, robot_b_id: robotB,
     });
+    const matchForBetting = await t.query(internal.matches.getForBetting, {
+      match_id: Number(matchId),
+    });
+    expect(matchForBetting).toMatchObject({ robot_a_id: robotA, robot_b_id: robotB });
     const betA = await t.mutation(internal.bets.placeBet, {
       match_id: Number(matchId), user_id: 703, side: "A", amount: 100,
     });

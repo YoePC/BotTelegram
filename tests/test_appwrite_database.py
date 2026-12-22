@@ -462,6 +462,11 @@ class AppwriteDatabaseTests(unittest.TestCase):
             self.assertEqual(await self.db.get_cash_balance(707, "USD"), {"balance_minor":25000,"reserved_minor":0,"available_minor":25000})
             dest = await self.db.create_payout_destination(707, "zelle", "USD", "Cash User", zelle_contact="cash@example.com")
             payout = await self.db.create_payout_request(707, dest, 10000)
+            admin_view = await self.db.get_payout_request_for_admin(payout, 9001)
+            self.assertEqual(admin_view["destination_snapshot"]["details"]["zelle_contact"], "cash@example.com")
+            audit = [row for row in self.store.tables["audit_logs"].values() if row.get("action") == "view_payout_request_destination"]
+            self.assertEqual(len(audit), 1)
+            self.assertEqual(audit[0]["target_id"], payout)
             self.assertEqual(await self.db.get_cash_balance(707, "USD"), {"balance_minor":25000,"reserved_minor":10000,"available_minor":15000})
             self.assertTrue(await self.db.review_payout_request(payout, 9001, "approved"))
             self.assertTrue(await self.db.review_payout_request(payout, 9001, "paid", payment_reference="EXT-REF-1"))

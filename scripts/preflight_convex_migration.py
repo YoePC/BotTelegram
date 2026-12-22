@@ -71,6 +71,10 @@ def _key(row: dict[str, Any], field: str | tuple[str, ...]) -> Any:
     return tuple(row.get(part) for part in field) if isinstance(field, tuple) else row.get(field)
 
 
+def _integer_or_zero(value: Any) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
 def validate_data(data: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
     """Devuelve un informe sin incluir valores de campos sensibles."""
     issues: list[dict[str, Any]] = []
@@ -136,11 +140,11 @@ def validate_data(data: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
         ledgers[(row.get("user_id"), row.get("currency"))].append(row)
     for account in data.get("cash_accounts", []):
         entries = ledgers[(account.get("user_id"), account.get("currency"))]
-        balance = sum(int(x.get("amount_minor") or 0) for x in entries if x.get("kind") in {"deposit_credit", "payout_paid"})
+        balance = sum(_integer_or_zero(x.get("amount_minor")) for x in entries if x.get("kind") in {"deposit_credit", "payout_paid"})
         reserved = sum(
-            -int(x.get("amount_minor") or 0) if x.get("kind") == "payout_reserve"
-            else -int(x.get("amount_minor") or 0) if x.get("kind") == "payout_release"
-            else int(x.get("amount_minor") or 0) if x.get("kind") == "payout_paid"
+            -_integer_or_zero(x.get("amount_minor")) if x.get("kind") == "payout_reserve"
+            else -_integer_or_zero(x.get("amount_minor")) if x.get("kind") == "payout_release"
+            else _integer_or_zero(x.get("amount_minor")) if x.get("kind") == "payout_paid"
             else 0 for x in entries
         )
         if balance != account.get("balance_minor") or reserved != account.get("reserved_minor"):

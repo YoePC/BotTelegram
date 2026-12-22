@@ -328,6 +328,10 @@ describe("Convex cash finance workflows", () => {
 
   it("rejects unsafe or inconsistent cash account values", async () => {
     const t = convexTest(schema, modules);
+    const destinationId = await t.mutation(internal.finance.createPayoutDestination, {
+      user_id: 919, kind: "zelle", currency: "USD", holder_name: "Titular",
+      encrypted_details: "fernet:zelle", masked_details: "u***@example.com",
+    });
     await t.run(async ctx => {
       await ctx.db.insert("cash_accounts", {
         id: 1, user_id: 919, currency: "USD", balance_minor: Number.MAX_SAFE_INTEGER + 1,
@@ -336,6 +340,10 @@ describe("Convex cash finance workflows", () => {
     });
     await expect(t.query(internal.finance.getCashBalance, { user_id: 919, currency: "USD" }))
       .rejects.toThrow(/Saldo monetario inconsistente/);
+    await expect(t.mutation(internal.finance.createPayoutRequest, {
+      user_id: 919, destination_id: destinationId, amount_minor: 100,
+      encrypted_snapshot: "fernet:snapshot",
+    })).rejects.toThrow(/Saldo monetario inconsistente/);
   });
 
   it("prevents concurrent payouts from reserving more than the available balance", async () => {

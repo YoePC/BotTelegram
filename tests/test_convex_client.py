@@ -183,5 +183,23 @@ class ConvexHTTPClientTests(unittest.IsolatedAsyncioTestCase):
         }, None))
 
 
+    async def test_admin_user_management_uses_protected_routes(self):
+        client = FakeConvexClient()
+        await client.list_users(9001, limit=20, offset=5, banned_only=False)
+        await client.search_users(9001, "gallo", limit=7)
+        await client.count_users(9001, banned_only=True)
+        self.assertEqual(client.calls, [
+            ("GET", "/bot/admin/users/list", None, {
+                "admin_id": 9001, "limit": 20, "offset": 5, "banned_only": False,
+            }),
+            ("GET", "/bot/admin/users/search", None, {
+                "admin_id": 9001, "term": "gallo", "limit": 7,
+            }),
+            ("GET", "/bot/admin/users/count", None, {
+                "admin_id": 9001, "banned_only": True,
+            }),
+        ])
+
+
 if __name__ == "__main__":
     unittest.main()

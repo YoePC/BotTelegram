@@ -95,10 +95,14 @@ describe("Convex cash finance workflows", () => {
     expect(await t.mutation(internal.finance.reviewPayoutRequest, {
       request_id: id, admin_id: 9001, action: "rejected", note: "Revisión",
     })).toBe(true);
+    expect(await t.mutation(internal.finance.reviewPayoutRequest, {
+      request_id: id, admin_id: 9001, action: "rejected", note: "Reintento",
+    })).toBe(false);
     expect(await t.query(internal.finance.getCashBalance, { user_id: 303, currency: "DOP" }))
       .toEqual({ balance_minor: 50000, reserved_minor: 0, available_minor: 50000 });
     const ledger = await t.run(ctx => ctx.db.query("cash_ledger").collect());
     expect(ledger.map(x => x.kind).sort()).toEqual(["payout_release", "payout_reserve"]);
+    expect(ledger.filter(x => x.idempotency_key === `payout_release:${id}`)).toHaveLength(1);
   });
 
   it("does not expose encrypted payout snapshots in administrative payout lists", async () => {
@@ -239,6 +243,67 @@ describe("Convex cash finance workflows", () => {
     const row = await t.run(ctx => ctx.db.query("payout_requests")
       .withIndex("by_legacy_id", q => q.eq("id", requestId)).unique());
     expect(row?.payment_reference).toBe("R".repeat(200));
+  });
+
+  it("prevents concurrent payouts from reserving more than the available balance", async () => {
+    const t = convexTest(schema, modules);
+    const destinationId = await t.mutation(internal.finance.createPayoutDestination, {
+      user_id: 911, kind: "bank_account", currency: "USD", holder_name: "Titular",
+      encrypted_details: "fernet:bank", masked_details: "****4321",
+    });
+    await t.run(async ctx => {
+      await ctx.db.insert("cash_accounts", {
+        id: 1, user_id: 911, currency: "USD", balance_minor: 10000,
+        reserved_minor: 0, updated_at: new Date().toISOString(),
+      });
+    });
+    const attempts = await Promise.allSettled([
+      t.mutation(internal.finance.createPayoutRequest, {
+        user_id: 911, destination_id: destinationId, amount_minor: 7000,
+        encrypted_snapshot: "fernet:snapshot-one",
+      }),
+      t.mutation(internal.finance.createPayoutRequest, {
+        user_id: 911, destination_id: destinationId, amount_minor: 7000,
+        encrypted_snapshot: "fernet:snapshot-two",
+      }),
+    ]);
+    expect(attempts.filter(x => x.status === "fulfilled")).toHaveLength(1);
+    expect(attempts.filter(x => x.status === "rejected")).toHaveLength(1);
+    expect(await t.query(internal.finance.getCashBalance, { user_id: 911, currency: "USD" }))
+      .toEqual({ balance_minor: 10000, reserved_minor: 7000, available_minor: 3000 });
+    const ledger = await t.run(ctx => ctx.db.query("cash_ledger").collect());
+    expect(ledger.filter(x => x.kind === "payout_reserve")).toHaveLength(1);
+  });
+
+  it("does not release a payout reservation if the payout was already paid", async () => {
+    const t = convexTest(schema, modules);
+    const destinationId = await t.mutation(internal.finance.createPayoutDestination, {
+      user_id: 912, kind: "zelle", currency: "USD", holder_name: "Titular",
+      encrypted_details: "fernet:zelle", masked_details: "u***@example.com",
+    });
+    await t.run(async ctx => {
+      await ctx.db.insert("cash_accounts", {
+        id: 1, user_id: 912, currency: "USD", balance_minor: 8000,
+        reserved_minor: 0, updated_at: new Date().toISOString(),
+      });
+    });
+    const id = await t.mutation(internal.finance.createPayoutRequest, {
+      user_id: 912, destination_id: destinationId, amount_minor: 2500,
+      encrypted_snapshot: "fernet:snapshot",
+    });
+    await t.mutation(internal.finance.reviewPayoutRequest, {
+      request_id: id, admin_id: 9001, action: "approved",
+    });
+    expect(await t.mutation(internal.finance.reviewPayoutRequest, {
+      request_id: id, admin_id: 9001, action: "paid", payment_reference: "BANK-912",
+    })).toBe(true);
+    expect(await t.mutation(internal.finance.reviewPayoutRequest, {
+      request_id: id, admin_id: 9001, action: "rejected",
+    })).toBe(false);
+    expect(await t.query(internal.finance.getCashBalance, { user_id: 912, currency: "USD" }))
+      .toEqual({ balance_minor: 5500, reserved_minor: 0, available_minor: 5500 });
+    const ledger = await t.run(ctx => ctx.db.query("cash_ledger").collect());
+    expect(ledger.map(x => x.kind).sort()).toEqual(["payout_paid", "payout_reserve"]);
   });
 
 });

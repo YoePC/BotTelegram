@@ -282,3 +282,13 @@ Se añadió `GET /bot/payment-methods/get?method_id=...`, protegido por el secre
 Además, `listPayoutRequests` elimina `destination_snapshot` de los resultados. Los detalles del destino permanecen disponibles solo mediante la ruta de detalle individual, que registra auditoría antes de responder. Se añadieron pruebas para ambas protecciones.
 
 Esta entrega amplía el transporte y la protección de datos, pero no conecta todavía los handlers del bot con Convex ni completa el adaptador de almacenamiento. Mantén SQLite/Appwrite activo.
+
+
+### Destinos de retiro: consulta privada y snapshot cifrado
+
+- La ruta privada `GET /bot/payout-destinations/get` exige Bearer y comprueba conjuntamente `user_id`, `destination_id` y que el destino siga activo.
+- La ruta solo devuelve el ciphertext Fernet al servicio privado Python. Las listas de destinos continúan mostrando únicamente datos enmascarados.
+- `ConvexHTTPClient.get_user_payout_destination` descifra localmente y `create_payout_request_from_destination` genera el snapshot con los datos recuperados del destino propio, lo cifra localmente y recién entonces crea la solicitud.
+- Para nuevos flujos de retiro del backend Convex, usar `create_payout_request_from_destination`; no construir ni aceptar snapshots en texto claro desde handlers de Telegram.
+- La identidad del usuario debe proceder del contexto autenticado del bot, no de un `user_id` arbitrario enviado por el cliente Telegram. La ruta es exclusivamente para el servicio privado con `BOT_API_SECRET`.
+- Esta entrega no activa Convex ni modifica el backend SQLite/Appwrite actualmente utilizado.

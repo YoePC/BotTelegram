@@ -173,6 +173,38 @@ class DepositRequestTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.db.list_financial_history(10101, kind="unknown")
 
+    async def test_deposit_credit_rejects_balance_over_safe_integer_without_partial_commit(self):
+        request_id = await self.db.create_deposit_request(
+            10101, self.method_id, "USD", 1000, "REF-UNSAFE-BALANCE"
+        )
+        async with self.db.connect() as conn:
+            await conn.execute(
+                "INSERT INTO cash_accounts (user_id, currency, balance_minor, reserved_minor) VALUES (?, 'USD', ?, 0)",
+                (10101, 9_007_199_254_740_000),
+            )
+            await conn.commit()
+        with self.assertRaisesRegex(ValueError, "Saldo monetario inconsistente"):
+            await self.db.review_deposit_request(request_id, "verified", 9001)
+        async with self.db.connect() as conn:
+            request = await (await conn.execute(
+                "SELECT status FROM deposit_requests WHERE id=?", (request_id,)
+            )).fetchone()
+            ledger = await (await conn.execute(
+                "SELECT COUNT(*) AS n FROM cash_ledger WHERE user_id=?", (10101,)
+            )).fetchone()
+        self.assertEqual(request["status"], "pending_review")
+        self.assertEqual(ledger["n"], 0)
+
+    async def test_cash_balance_rejects_invalid_reserved_invariant(self):
+        async with self.db.connect() as conn:
+            await conn.execute(
+                "INSERT INTO cash_accounts (user_id, currency, balance_minor, reserved_minor) VALUES (?, 'USD', 1000, 1200)",
+                (10101,),
+            )
+            await conn.commit()
+        with self.assertRaisesRegex(ValueError, "Saldo monetario inconsistente"):
+            await self.db.get_cash_balance(10101, "USD")
+
     async def test_payout_reservation_rejection_and_payment_are_atomic(self):
         request_id = await self.db.create_deposit_request(10101, self.method_id, "USD", 50000, "REF-CASH-2")
         await self.db.review_deposit_request(request_id, "verified", 9001)

@@ -115,6 +115,13 @@ La fase de ledger agrega tres tablas adicionales. Créelas antes de iniciar el b
 
 Índices: `id` único, `user_id`, `status`, `destination_id`.
 
-Todas estas tablas deben ser accesibles únicamente mediante la API key del servidor. No concedas permisos de lectura/escritura a usuarios finales. Conserva el índice único de `idempotency_key` para que los créditos y pagos no puedan contabilizarse dos veces.
+Todas estas tablas deben ser accesibles únicamente mediante la API key del servidor. No concedas permisos de lectura/escritura a usuarios finales. Conserva los índices únicos de `cash_accounts(user_id, currency)` y `cash_ledger(idempotency_key)`. El script `python -m scripts.setup_appwrite` los crea y conserva si ya existen.
 
-**Importante:** los importes se guardan como enteros en unidades menores (por ejemplo, centavos), separados por moneda. La verificación administrativa de un depósito acredita el ledger monetario una sola vez. La aprobación de un retiro solo mantiene la reserva; el saldo se descuenta al registrar el pago con referencia bancaria. El ledger de dinero permanece separado de los puntos virtuales de apuestas. Esta fase implementa operaciones de backend, pero todavía no habilita el botón público de retiro, la pantalla administrativa para liquidarlos ni transferencias bancarias automáticas. Los reembolsos monetarios tampoco están habilitados: deben vincularse a la operación original y tener idempotencia propia antes de activarse.
+## Concurrencia y operación segura
+
+- La implementación Appwrite utiliza transacciones TablesDB y un bloqueo de escritura dentro del proceso para serializar operaciones financieras.
+- **Ejecuta una sola instancia del bot contra esta base Appwrite.** El bloqueo es local al proceso y no coordina varios servidores o workers. No escales horizontalmente ni ejecutes dos réplicas hasta implementar un bloqueo distribuido o una estrategia de actualización condicional/CAS y probarla con concurrencia real.
+- No elimines los índices únicos. Si una operación encuentra cuentas duplicadas o una reserva inconsistente, debe fallar sin completar el cambio.
+- Las pruebas automatizadas simulan la serialización dentro de un único proceso; no sustituyen una prueba de concurrencia contra el proyecto Appwrite real.
+
+**Importante:** los importes se guardan como enteros en unidades menores (por ejemplo, centavos), separados por moneda. La verificación administrativa de un depósito acredita el ledger monetario una sola vez. La aprobación de un retiro conserva la reserva; el saldo se descuenta al registrar el pago con referencia bancaria. El ledger monetario permanece separado de los puntos virtuales de apuestas. Los retiros se gestionan como solicitudes y los pagos se realizan externamente por administradores; el bot no ejecuta transferencias bancarias automáticas. Los reembolsos monetarios permanecen deshabilitados hasta vincularlos a la operación original y darles idempotencia propia.

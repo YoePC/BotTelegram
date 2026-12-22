@@ -355,3 +355,60 @@ export const reviewPayoutRequest = internalMutation({
     return true;
   },
 });
+
+
+/** Destinos para administración: ciphertext solo para el servicio privado. */
+export const listPayoutDestinationsForAdmin = internalQuery({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const limit = Math.max(1, Math.min(100, Math.floor(args.limit ?? 50)));
+    const [destinations, users] = await Promise.all([
+      ctx.db.query("payout_destinations").collect(), ctx.db.query("users").collect(),
+    ]);
+    const byUser = new Map(users.map(user => [user.telegram_id, user]));
+    return destinations.sort((a, b) => b.id - a.id).slice(0, limit).map(row => {
+      const owner = byUser.get(row.user_id);
+      return {
+        id: row.id, user_id: row.user_id, kind: row.kind, currency: row.currency,
+        holder_name: row.holder_name, encrypted_details: row.details,
+        masked_details: row.masked_details, is_active: row.is_active,
+        created_at: row.created_at, updated_at: row.updated_at,
+        username: owner?.username, first_name: owner?.first_name ?? "",
+        display_name: owner?.display_name,
+      };
+    });
+  },
+});
+
+export const getPayoutDestinationForAdmin = internalQuery({
+  args: { destination_id: v.number() },
+  handler: async (ctx, args) => {
+    if (!validId(args.destination_id)) return null;
+    const row = await ctx.db.query("payout_destinations")
+      .withIndex("by_legacy_id", q => q.eq("id", args.destination_id)).unique();
+    if (!row || !row.is_active) return null;
+    const owner = await ctx.db.query("users")
+      .withIndex("by_telegram_id", q => q.eq("telegram_id", row.user_id)).unique();
+    return {
+      id: row.id, user_id: row.user_id, kind: row.kind, currency: row.currency,
+      holder_name: row.holder_name, encrypted_details: row.details,
+      masked_details: row.masked_details, is_active: row.is_active,
+      created_at: row.created_at, updated_at: row.updated_at,
+      username: owner?.username, first_name: owner?.first_name ?? "",
+      display_name: owner?.display_name,
+    };
+  },
+});
+
+export const auditPayoutDestinationAccess = internalMutation({
+  args: { destination_id: v.number(), admin_id: v.number() },
+  handler: async (ctx, args) => {
+    if (!validId(args.destination_id) || !validId(args.admin_id)) return false;
+    const row = await ctx.db.query("payout_destinations")
+      .withIndex("by_legacy_id", q => q.eq("id", args.destination_id)).unique();
+    if (!row) return false;
+    await audit(ctx, args.admin_id, "view_payout_destination", row.id,
+      "Consulta administrativa de destino de cobro");
+    return true;
+  },
+});

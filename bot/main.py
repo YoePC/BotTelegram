@@ -1310,6 +1310,95 @@ async def run_user_bot(settings, db) -> None:
         await message.answer("\n".join(lines))
 
 
+    async def show_user_finances(target, user_id: int, edit: bool = False) -> None:
+        wallet = await db.get_wallet(user_id)
+        virtual_points = int(wallet["balance"]) if wallet else 0
+        currencies = ("USD", "DOP", "CUP")
+        lines = [
+            "📊 MI PANEL FINANCIERO",
+            "━━━━━━━━━━━━━━━━━━━━",
+            "Dinero real y puntos virtuales se mantienen separados.",
+            "",
+            "💳 SALDOS MONETARIOS",
+        ]
+        for currency in currencies:
+            balance = await db.get_cash_balance(user_id, currency)
+            total = int(balance["balance_minor"])
+            reserved = int(balance["reserved_minor"])
+            available = int(balance["available_minor"])
+            lines.append(
+                f"• {currency}: {total // 100}.{total % 100:02d} total"
+                f" · {available // 100}.{available % 100:02d} disponible"
+                f" · {reserved // 100}.{reserved % 100:02d} reservado"
+            )
+        lines.extend([
+            "",
+            f"🎮 BILLETERA VIRTUAL: {virtual_points} puntos",
+            "Los puntos virtuales no son dinero y no se pueden retirar.",
+            "",
+            "🧾 OPERACIONES RECIENTES",
+        ])
+        deposits = [
+            item for item in await db.list_deposit_requests(limit=100)
+            if int(item["user_id"]) == int(user_id)
+        ]
+        payouts = [
+            item for item in await db.list_payout_requests(limit=100)
+            if int(item["user_id"]) == int(user_id)
+        ]
+        activity = [
+            (str(item.get("created_at") or ""), int(item["id"]), "Depósito", item)
+            for item in deposits
+        ] + [
+            (str(item.get("requested_at") or ""), int(item["id"]), "Retiro", item)
+            for item in payouts
+        ]
+        activity.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
+        labels = {
+            "pending_review": "🟡 En revisión",
+            "verified": "🟢 Verificado",
+            "rejected": "🔴 Rechazado",
+            "approved": "🔵 Aprobado · falta pagar",
+            "paid": "🟢 Pagado",
+            "cancelled": "⚪ Cancelado",
+        }
+        if not activity:
+            lines.append("Todavía no tienes depósitos ni retiros registrados.")
+        for _, ident, kind, item in activity[:8]:
+            amount = int(item["amount_minor"])
+            date = str(item.get("created_at") or item.get("requested_at") or "Fecha no disponible")
+            lines.append(
+                f"#{ident} · {kind} · {amount // 100}.{amount % 100:02d} {item['currency']}\n"
+                f"{labels.get(item['status'], item['status'])} · {date[:16]}"
+            )
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="💳 Comprar créditos", callback_data="buycredits")],
+            [InlineKeyboardButton(text="💸 Solicitar retiro", callback_data="cash:withdraw")],
+            [InlineKeyboardButton(text="💳 Mis destinos de cobro", callback_data="profile:payouts")],
+            [InlineKeyboardButton(text="🔄 Actualizar", callback_data="finance:home")],
+            [InlineKeyboardButton(text="⬅️ Volver al perfil", callback_data="profile:back")],
+        ])
+        body = "\n".join(lines)
+        if edit:
+            await edit_message_if_changed(target.message, body, reply_markup=keyboard)
+        else:
+            await target.answer(body, reply_markup=keyboard)
+
+    @dp.message(Command("finanzas"))
+    async def user_finances_command(message: Message) -> None:
+        if not message.from_user:
+            return
+        await register(message)
+        await show_user_finances(message, message.from_user.id)
+
+    @dp.callback_query(F.data == "finance:home")
+    async def user_finances_callback(callback: CallbackQuery) -> None:
+        if not callback.from_user or not callback.message:
+            await callback.answer()
+            return
+        await show_user_finances(callback, callback.from_user.id, edit=True)
+        await callback.answer()
+
     @dp.callback_query(F.data == "cash:withdraw")
     async def begin_cash_withdrawal(callback: CallbackQuery) -> None:
         if not callback.from_user or not callback.message:
@@ -1579,6 +1668,7 @@ async def run_user_bot(settings, db) -> None:
         username = f"@{user['username']}" if user["username"] else "No configurado"
         display_name = user["display_name"] or "Sin configurar"
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📊 Mi panel financiero", callback_data="finance:home")],
             [InlineKeyboardButton(text="✏️ Cambiar mi nombre", callback_data="profile:rename")],
             [InlineKeyboardButton(text="💳 Mis destinos de cobro", callback_data="profile:payouts")],
             [InlineKeyboardButton(text="💸 Solicitar retiro", callback_data="cash:withdraw")]

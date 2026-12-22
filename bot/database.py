@@ -1421,6 +1421,26 @@ class Database:
             query+=" ORDER BY id DESC LIMIT ?"; params.append(max(1,min(int(limit),100)))
             return await (await db.execute(query,params)).fetchall()
 
+    async def get_payout_request_for_admin(self, request_id: int, admin_id: int) -> dict[str, Any] | None:
+        """Registra el acceso y devuelve el destino snapshot descifrado solo para admins."""
+        import json
+        async with self.connect() as db:
+            row = await (await db.execute(
+                "SELECT * FROM payout_requests WHERE id = ?", (request_id,)
+            )).fetchone()
+            if not row:
+                return None
+            await db.execute(
+                "INSERT INTO audit_logs (admin_id, action, target_id, details) VALUES (?, ?, ?, ?)",
+                (admin_id, "view_payout_request_destination", request_id, "Consulta del destino asociado a una solicitud de retiro"),
+            )
+            await db.commit()
+        item = dict(row)
+        item["destination_snapshot"] = json.loads(
+            decrypt_payment_details(item["destination_snapshot"])
+        )
+        return item
+
     async def review_payout_request(self, request_id: int, admin_id: int, action: str, note: str = "", payment_reference: str = "") -> bool:
         if action not in {"approved","rejected","paid"}: raise ValueError("Acción no válida.")
         async with self.connect() as db:

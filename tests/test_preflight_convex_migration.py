@@ -67,6 +67,8 @@ class ConvexPreflightTests(unittest.TestCase):
             **self.empty_data(),
             "users": users,
             "matches": matches,
+            "competitions": [{"id": 7}],
+            "robots": [{"id": 9, "owner_telegram_id": 1001}],
             "competition_robots": links,
         })["status"], "PASS")
 

@@ -1500,13 +1500,34 @@ class Database:
                 await db.execute("UPDATE payout_requests SET status='approved',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=?", (admin_id,note.strip()[:1000],request_id))
             elif action=="rejected":
                 if req["status"] not in {"pending_review","approved"}: await db.rollback(); return False
-                await db.execute("UPDATE cash_accounts SET reserved_minor=reserved_minor-? WHERE user_id=? AND currency=? AND reserved_minor>=?",(req["amount_minor"],req["user_id"],req["currency"],req["amount_minor"]))
-                await db.execute("UPDATE payout_requests SET status='rejected',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=?", (admin_id,note.strip()[:1000],request_id))
+                released = await db.execute(
+                    "UPDATE cash_accounts SET reserved_minor=reserved_minor-?, updated_at=CURRENT_TIMESTAMP "
+                    "WHERE user_id=? AND currency=? AND reserved_minor>=?",
+                    (req["amount_minor"], req["user_id"], req["currency"], req["amount_minor"]),
+                )
+                if released.rowcount != 1:
+                    await db.rollback()
+                    return False
+                changed = await db.execute(
+                    "UPDATE payout_requests SET status='rejected',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? "
+                    "WHERE id=? AND status IN ('pending_review','approved')",
+                    (admin_id, note.strip()[:1000], request_id),
+                )
+                if changed.rowcount != 1:
+                    await db.rollback()
+                    return False
                 await db.execute("INSERT INTO cash_ledger (user_id,currency,amount_minor,kind,reference_type,reference_id,idempotency_key) VALUES (?,?,?,?,?,?,?)",(req["user_id"],req["currency"],req["amount_minor"],"payout_release","payout",request_id,f"payout_release:{request_id}"))
             else:
                 if req["status"]!="approved" or not payment_reference.strip(): await db.rollback(); return False
-                changed=await db.execute("UPDATE cash_accounts SET balance_minor=balance_minor-?,reserved_minor=reserved_minor-?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND currency=? AND balance_minor>=? AND reserved_minor>=?",(req["amount_minor"],req["amount_minor"],req["user_id"],req["currency"],req["amount_minor"],req["amount_minor"]))
-                if changed.rowcount!=1: await db.rollback(); return False
+                changed = await db.execute(
+                    "UPDATE cash_accounts SET balance_minor=balance_minor-?, reserved_minor=reserved_minor-?, "
+                    "updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND currency=? AND balance_minor>=? AND reserved_minor>=?",
+                    (req["amount_minor"], req["amount_minor"], req["user_id"], req["currency"],
+                     req["amount_minor"], req["amount_minor"]),
+                )
+                if changed.rowcount != 1:
+                    await db.rollback()
+                    return False
                 await db.execute("UPDATE payout_requests SET status='paid',paid_by=?,paid_at=CURRENT_TIMESTAMP,payment_reference=? WHERE id=?",(admin_id,payment_reference.strip()[:200],request_id))
                 await db.execute("INSERT INTO cash_ledger (user_id,currency,amount_minor,kind,reference_type,reference_id,idempotency_key) VALUES (?,?,?,?,?,?,?)",(req["user_id"],req["currency"],-req["amount_minor"],"payout_paid","payout",request_id,f"payout_paid:{request_id}"))
             await db.execute("INSERT INTO audit_logs (admin_id,action,target_id,details) VALUES (?,?,?,?)",(admin_id,"review_payout_request",request_id,action))

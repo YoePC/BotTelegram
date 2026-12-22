@@ -1287,7 +1287,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         items = await db.list_deposit_requests(status="pending_review", limit=50)
         rows = [[InlineKeyboardButton(
             text=f"#{item['id']} · {int(item['amount_minor']) / 100:.2f} {item['currency']}",
-            callback_data=f"admindeposit:view:{item['id']}",
+            callback_data=f"depositreview:view:{item['id']}",
         )] for item in items]
         rows.append([InlineKeyboardButton(text="⬅️ Volver al centro de pagos", callback_data="adminpayments")])
         body = "📥 DEPÓSITOS PENDIENTES\n━━━━━━━━━━━━━━━━━━━━"

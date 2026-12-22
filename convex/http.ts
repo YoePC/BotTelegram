@@ -32,7 +32,7 @@ function configuredAdmin(adminId: number): boolean {
 
   const ids = configuredIds
     .map((value) => value.trim())
-    .filter((value) => /^\\d+$/.test(value));
+    .filter((value) => /^\d+$/.test(value));
 
   return ids.includes(String(adminId));
 }

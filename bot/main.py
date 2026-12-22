@@ -1385,6 +1385,7 @@ async def run_user_bot(settings, db) -> None:
             [InlineKeyboardButton(text="Todos", callback_data=f"finance:history:{kind}:all:{currency}:0"), InlineKeyboardButton(text="En revisión", callback_data=f"finance:history:{kind}:pending_review:{currency}:0")],
             [InlineKeyboardButton(text="Verificados", callback_data=f"finance:history:{kind}:verified:{currency}:0"), InlineKeyboardButton(text="Aprobados", callback_data=f"finance:history:{kind}:approved:{currency}:0")],
             [InlineKeyboardButton(text="Pagados", callback_data=f"finance:history:{kind}:paid:{currency}:0"), InlineKeyboardButton(text="Rechazados", callback_data=f"finance:history:{kind}:rejected:{currency}:0")],
+            [InlineKeyboardButton(text="Cancelados", callback_data=f"finance:history:{kind}:cancelled:{currency}:0")],
         ]
         if not page_items: lines.append("No hay operaciones con estos filtros.")
         for item in page_items:

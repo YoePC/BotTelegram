@@ -53,8 +53,8 @@ export const list = internalQuery({
     const rows = await ctx.db.query("competitions").collect();
     const visible = args.include_finished
       ? rows
-      : rows.filter((row) => !["finished", "cancelled"].includes(row.status));
-    return visible.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+      : rows.filter((row) => ["registration", "active"].includes(row.status));
+    return visible.sort((a, b) => b.id - a.id).slice(0, 20);
   },
 });
 

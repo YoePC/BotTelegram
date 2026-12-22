@@ -46,7 +46,8 @@ export default defineSchema({
   robots: defineTable({
     id: v.number(), name: v.string(), description: v.string(),
     owner_telegram_id: v.number(), created_at: v.optional(v.string()),
-  }).index("by_legacy_id", ["id"]).index("by_owner", ["owner_telegram_id"]),
+  }).index("by_legacy_id", ["id"]).index("by_owner", ["owner_telegram_id"])
+    .index("by_owner_name", ["owner_telegram_id", "name"]),
 
   competition_robots: defineTable({
     competition_id: v.number(), robot_id: v.number(),

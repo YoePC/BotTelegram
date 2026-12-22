@@ -732,7 +732,8 @@ http.route({
     try {
       const row = await ctx.runQuery(internal.finance.getPayoutRequestForAdmin, { request_id: Number(p.get("request_id")) });
       if (!row) return json({ error: "not_found" }, 404);
-      await ctx.runMutation(internal.users.setBanned, { telegram_id: -1, banned: false, admin_id: adminId }).catch(() => false);
+      const audited = await ctx.runMutation(internal.finance.auditPayoutRequestAccess, { request_id: Number(p.get("request_id")), admin_id: adminId });
+      if (!audited) return json({ error: "not_found" }, 404);
       return json(row);
     } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
   }),

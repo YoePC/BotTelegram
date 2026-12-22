@@ -730,13 +730,13 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             await callback.answer("Tope no encontrado.", show_alert=True)
             return
         participant_lines = ""
-        if match.get("robot_a_id") and match.get("robot_b_id"):
-            robot_a = await db.get_robot_profile(int(match["robot_a_id"]))
-            robot_b = await db.get_robot_profile(int(match["robot_b_id"]))
+        if user_value(match, "robot_a_id") and user_value(match, "robot_b_id"):
+            robot_a = await db.get_robot_profile(int(user_value(match, "robot_a_id")))
+            robot_b = await db.get_robot_profile(int(user_value(match, "robot_b_id")))
             if robot_a and robot_b:
                 participant_lines = (
-                    f"\nRobot A: #{match['robot_a_id']} · {robot_a['robot']['name']}"
-                    f"\nRobot B: #{match['robot_b_id']} · {robot_b['robot']['name']}"
+                    f"\nRobot A: #{user_value(match, 'robot_a_id')} · {robot_a['robot']['name']}"
+                    f"\nRobot B: #{user_value(match, 'robot_b_id')} · {robot_b['robot']['name']}"
                 )
         await callback.message.edit_text(
             f"🏁 {match['title']}\nPaís: {match['game']}\nEstado: {match['status']}"
@@ -1014,13 +1014,13 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if not match:
             await callback.answer("Tope no encontrado.", show_alert=True)
             return
-        if match.get("robot_a_id") and match.get("robot_b_id"):
-            robot_a = await db.get_robot_profile(int(match["robot_a_id"]))
-            robot_b = await db.get_robot_profile(int(match["robot_b_id"]))
+        if user_value(match, "robot_a_id") and user_value(match, "robot_b_id"):
+            robot_a = await db.get_robot_profile(int(user_value(match, "robot_a_id")))
+            robot_b = await db.get_robot_profile(int(user_value(match, "robot_b_id")))
             if not robot_a or not robot_b:
                 await callback.answer("No se pudieron cargar los participantes.", show_alert=True)
                 return
-            labels = [f"#{match['robot_a_id']} · {robot_a['robot']['name']}", f"#{match['robot_b_id']} · {robot_b['robot']['name']}"]
+            labels = [f"#{user_value(match, 'robot_a_id')} · {robot_a['robot']['name']}", f"#{user_value(match, 'robot_b_id')} · {robot_b['robot']['name']}"]
         else:
             parts = re.split(r"\s+vs\.?\s+", match["title"], maxsplit=1, flags=re.IGNORECASE)
             if len(parts) != 2:
@@ -1051,8 +1051,8 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         winner_robot_id = None
         if choice in ("D", "C"):
             winner = "Empate" if choice == "D" else "Cancelado"
-        elif match.get("robot_a_id") and match.get("robot_b_id"):
-            winner_robot_id = int(match["robot_a_id"] if choice == "A" else match["robot_b_id"])
+        elif user_value(match, "robot_a_id") and user_value(match, "robot_b_id"):
+            winner_robot_id = int(user_value(match, "robot_a_id") if choice == "A" else user_value(match, "robot_b_id"))
             profile = await db.get_robot_profile(winner_robot_id)
             if not profile:
                 await callback.answer("No se encontró el robot ganador.", show_alert=True)

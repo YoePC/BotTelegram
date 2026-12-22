@@ -80,6 +80,11 @@ class ConvexDatabase(ConvexHTTPClient):
         result = await super().create_robot(name, description, owner_telegram_id)
         return int(result["robot_id"])
 
+    async def list_robots(self):
+        return await self.request("GET", "/bot/admin/robots/list", params={
+            "admin_id": self._admin(),
+        })
+
     async def list_user_robots(self, owner_telegram_id: int):
         return await super().list_robots(owner_telegram_id)
 

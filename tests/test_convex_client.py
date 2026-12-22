@@ -124,6 +124,56 @@ class ConvexHTTPClientTests(unittest.IsolatedAsyncioTestCase):
             "encrypted_snapshot": "enc:v1:snapshot",
         }, None))
 
+
+    async def test_create_payment_method_encrypts_recipient_details_before_http(self):
+        client = FakeConvexClient()
+        with patch("bot.payment_security.encrypt_payment_details", return_value="enc:v1:recipient") as encrypt:
+            await client.create_payment_method(
+                name="Transferencia", kind="transferencia", currency="USD",
+                instructions="Usa la referencia indicada.", recipient_label="Cuenta",
+                recipient_details="Cuenta destino 123456", admin_id=9001,
+            )
+        encrypt.assert_called_once_with("Cuenta destino 123456")
+        self.assertEqual(client.calls[0][2]["recipient_details_encrypted"], "enc:v1:recipient")
+        self.assertNotIn("Cuenta destino 123456", str(client.calls[0]))
+
+    async def test_create_zelle_destination_encrypts_and_masks_details(self):
+        client = FakeConvexClient()
+        with patch("bot.payment_security.encrypt_payment_details", return_value="enc:v1:zelle") as encrypt:
+            await client.create_payout_destination(
+                123, "zelle", "USD", "Titular", zelle_contact="cliente@example.com",
+            )
+        import json
+        payload = client.calls[0][2]
+        encrypt.assert_called_once_with(json.dumps({"zelle_contact": "cliente@example.com"}, ensure_ascii=False))
+        self.assertEqual(payload["encrypted_details"], "enc:v1:zelle")
+        self.assertEqual(payload["masked_details"], "c***@example.com")
+        self.assertNotIn("cliente@example.com", str(payload))
+
+    async def test_create_bank_destination_rejects_invalid_account_before_network(self):
+        client = FakeConvexClient()
+        with self.assertRaises(ValueError):
+            await client.create_payout_destination(
+                123, "bank_account", "DOP", "Titular",
+                bank_name="Banco", account_number="12",
+            )
+        self.assertEqual(client.calls, [])
+
+    async def test_financial_history_methods_use_owner_scoped_routes(self):
+        client = FakeConvexClient()
+        await client.list_financial_history(123, kind="payout", status="paid", currency="USD", limit=5, offset=10)
+        await client.get_financial_history_item(123, "deposit", 77)
+        await client.search_financial_history("D77", admin_id=9001)
+        self.assertEqual(client.calls[0], ("GET", "/bot/financial-history/list", None, {
+            "user_id": 123, "kind": "payout", "status": "paid", "currency": "USD", "limit": 5, "offset": 10,
+        }))
+        self.assertEqual(client.calls[1], ("GET", "/bot/financial-history/get", None, {
+            "user_id": 123, "kind": "deposit", "request_id": 77,
+        }))
+        self.assertEqual(client.calls[2], ("GET", "/bot/admin/financial-history/search", None, {
+            "query": "D77", "limit": 10, "admin_id": 9001,
+        }))
+
     async def test_payout_request_sends_only_encrypted_snapshot(self):
         client = FakeConvexClient()
         await client.create_payout_request(123, 9, 1500, "encrypted-snapshot")

@@ -1688,7 +1688,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if not is_admin(message): await message.answer("⛔ No autorizado."); return
         query = (message.text or "").partition(" ")[2].strip()
         if not query:
-            await message.answer("Formato: /historial_pagos ID_USUARIO\\nTambién puedes consultar una solicitud: D123 (depósito) o R123 (retiro)."); return
+            await message.answer("Formato: /historial_pagos ID_USUARIO\nTambién puedes consultar una solicitud: D123 (depósito) o R123 (retiro)."); return
         items = await db.search_financial_history(query, limit=10)
         if not items: await message.answer("No se encontraron operaciones para esa búsqueda."); return
         lines = ["🔐 HISTORIAL FINANCIERO · ADMIN", "━━━━━━━━━━━━━━━━━━━━"]
@@ -1696,9 +1696,9 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             kind = "Depósito" if item["kind"] == "deposit" else "Retiro"
             ident = f"D{item['id']}" if item["kind"] == "deposit" else f"R{item['id']}"
             amount = int(item["amount_minor"]); date = item.get("created_at") or item.get("requested_at") or "Fecha no disponible"
-            lines.append(f"{ident} · Usuario {item['user_id']} · {kind}\\n{amount // 100}.{amount % 100:02d} {item['currency']} · {item['status']}\\n{str(date)[:16]}")
+            lines.append(f"{ident} · Usuario {item['user_id']} · {kind}\n{amount // 100}.{amount % 100:02d} {item['currency']} · {item['status']}\n{str(date)[:16]}")
         lines.append("La búsqueda no muestra datos bancarios ni destinos cifrados.")
-        await message.answer("\\n".join(lines))
+        await message.answer("\n".join(lines))
 
 
     @dp.message(Command("depositos"))

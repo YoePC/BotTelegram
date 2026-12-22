@@ -411,3 +411,15 @@ python -m unittest discover -s tests -v
 ```
 
 No activar Convex como backend ni ejecutar una migración de datos como parte de esta entrega.
+
+
+## Duodécima entrega: participantes explícitos en administración de Telegram
+
+- El asistente administrativo permite elegir Robot A y Robot B desde los robots registrados. Si el tope pertenece a una competencia, solo aparecen robots inscritos en ella.
+- Se impide seleccionar el mismo robot en ambos lados. El título del combate se construye con los nombres elegidos y se guardan los IDs.
+- La publicación desde los botones administrativos identifica al ganador mediante el ID del robot. Empate y cancelación son resultados separados y mantienen el reembolso correspondiente.
+- Los combates antiguos sin IDs conservan el flujo compatible basado en el título. También existe una vía de creación histórica sin IDs cuando no hay robots disponibles.
+- SQLite agrega automáticamente las columnas opcionales `matches.robot_a_id`, `matches.robot_b_id` y `results.winner_robot_id` durante `initialize()`.
+- **Appwrite requiere preparar el esquema antes de crear combates con IDs:** agregar `robot_a_id` y `robot_b_id` como columnas Integer opcionales en la tabla `matches`, y `winner_robot_id` como columna Integer opcional en `results`. No se deben marcar como requeridas; los registros históricos seguirán sin valor.
+- Si Appwrite está seleccionado, realizar esa actualización de columnas en TablesDB antes de usar la nueva selección administrativa. Las operaciones de Appwrite sin IDs siguen omitiendo esos atributos para mantener compatibilidad con esquemas antiguos.
+- Esta entrega no activa Convex como backend ni migra datos.

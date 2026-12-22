@@ -567,4 +567,191 @@ http.route({
   }),
 });
 
+
+http.route({
+  path: "/bot/payment-methods/list", method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try { return json(await ctx.runQuery(internal.finance.listPaymentMethods, {
+      active_only: new URL(request.url).searchParams.get("active_only") === "true",
+    })); } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+http.route({
+  path: "/bot/deposits/create", method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const b = await readJson(request);
+      const id = await ctx.runMutation(internal.finance.createDepositRequest, {
+        user_id: Number(b.user_id), payment_method_id: Number(b.payment_method_id),
+        currency: String(b.currency ?? ""), amount_minor: Number(b.amount_minor), reference: String(b.reference ?? ""),
+      });
+      return json({ request_id: id }, 201);
+    } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+http.route({
+  path: "/bot/admin/payment-methods/create", method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const b = await readJson(request), adminId = Number(b.admin_id);
+      if (!configuredAdmin(adminId)) return json({ error: "forbidden" }, 403);
+      const id = await ctx.runMutation(internal.finance.createPaymentMethod, {
+        name: String(b.name ?? ""), kind: String(b.kind ?? ""), currency: String(b.currency ?? ""),
+        instructions: String(b.instructions ?? ""), recipient_label: String(b.recipient_label ?? ""),
+        recipient_details_encrypted: String(b.recipient_details_encrypted ?? ""), admin_id: adminId,
+      });
+      return json({ method_id: id }, 201);
+    } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+http.route({
+  path: "/bot/admin/payment-methods/toggle", method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const b = await readJson(request), adminId = Number(b.admin_id);
+      if (!configuredAdmin(adminId)) return json({ error: "forbidden" }, 403);
+      if (typeof b.active !== "boolean") return json({ error: "active_must_be_boolean" }, 400);
+      const ok = await ctx.runMutation(internal.finance.setPaymentMethodActive, {
+        method_id: Number(b.method_id), active: b.active, admin_id: adminId,
+      });
+      return ok ? json({ updated: true }) : json({ error: "not_found" }, 404);
+    } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+http.route({
+  path: "/bot/admin/deposits/list", method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    const p = new URL(request.url).searchParams, adminId = Number(p.get("admin_id"));
+    if (!configuredAdmin(adminId)) return json({ error: "forbidden" }, 403);
+    try { return json(await ctx.runQuery(internal.finance.listDepositRequests, {
+      status: p.get("status") ?? undefined, limit: p.has("limit") ? Number(p.get("limit")) : undefined,
+    })); } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+http.route({
+  path: "/bot/admin/deposits/review", method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const b = await readJson(request), adminId = Number(b.admin_id);
+      if (!configuredAdmin(adminId)) return json({ error: "forbidden" }, 403);
+      const ok = await ctx.runMutation(internal.finance.reviewDepositRequest, {
+        request_id: Number(b.request_id), status: String(b.status ?? ""), admin_id: adminId,
+        note: typeof b.note === "string" ? b.note : undefined,
+      });
+      return ok ? json({ reviewed: true }) : json({ error: "not_pending_or_not_found" }, 409);
+    } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+http.route({
+  path: "/bot/payout-destinations/create", method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const b = await readJson(request);
+      const id = await ctx.runMutation(internal.finance.createPayoutDestination, {
+        user_id: Number(b.user_id), kind: String(b.kind ?? ""), currency: String(b.currency ?? ""),
+        holder_name: String(b.holder_name ?? ""), encrypted_details: String(b.encrypted_details ?? ""),
+        masked_details: String(b.masked_details ?? ""),
+      });
+      return json({ destination_id: id }, 201);
+    } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+http.route({
+  path: "/bot/payout-destinations/list", method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const userId = Number(new URL(request.url).searchParams.get("user_id"));
+      return json(await ctx.runQuery(internal.finance.listUserPayoutDestinations, { user_id: userId }));
+    } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+http.route({
+  path: "/bot/payout-destinations/deactivate", method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const b = await readJson(request);
+      const ok = await ctx.runMutation(internal.finance.deactivatePayoutDestination, {
+        user_id: Number(b.user_id), destination_id: Number(b.destination_id),
+      });
+      return ok ? json({ deactivated: true }) : json({ error: "not_available" }, 409);
+    } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+http.route({
+  path: "/bot/cash/balance", method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const p = new URL(request.url).searchParams;
+      return json(await ctx.runQuery(internal.finance.getCashBalance, {
+        user_id: Number(p.get("user_id")), currency: String(p.get("currency") ?? ""),
+      }));
+    } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+http.route({
+  path: "/bot/payouts/create", method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const b = await readJson(request);
+      const id = await ctx.runMutation(internal.finance.createPayoutRequest, {
+        user_id: Number(b.user_id), destination_id: Number(b.destination_id),
+        amount_minor: Number(b.amount_minor), encrypted_snapshot: String(b.encrypted_snapshot ?? ""),
+      });
+      return json({ request_id: id }, 201);
+    } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+http.route({
+  path: "/bot/admin/payouts/list", method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    const p = new URL(request.url).searchParams, adminId = Number(p.get("admin_id"));
+    if (!configuredAdmin(adminId)) return json({ error: "forbidden" }, 403);
+    try { return json(await ctx.runQuery(internal.finance.listPayoutRequests, {
+      status: p.get("status") ?? undefined, limit: p.has("limit") ? Number(p.get("limit")) : undefined,
+    })); } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+http.route({
+  path: "/bot/admin/payouts/get", method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    const p = new URL(request.url).searchParams, adminId = Number(p.get("admin_id"));
+    if (!configuredAdmin(adminId)) return json({ error: "forbidden" }, 403);
+    try {
+      const row = await ctx.runQuery(internal.finance.getPayoutRequestForAdmin, { request_id: Number(p.get("request_id")) });
+      if (!row) return json({ error: "not_found" }, 404);
+      await ctx.runMutation(internal.users.setBanned, { telegram_id: -1, banned: false, admin_id: adminId }).catch(() => false);
+      return json(row);
+    } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+http.route({
+  path: "/bot/admin/payouts/review", method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const b = await readJson(request), adminId = Number(b.admin_id);
+      if (!configuredAdmin(adminId)) return json({ error: "forbidden" }, 403);
+      const ok = await ctx.runMutation(internal.finance.reviewPayoutRequest, {
+        request_id: Number(b.request_id), admin_id: adminId, action: String(b.action ?? ""),
+        note: typeof b.note === "string" ? b.note : undefined,
+        payment_reference: typeof b.payment_reference === "string" ? b.payment_reference : undefined,
+      });
+      return ok ? json({ reviewed: true }) : json({ error: "invalid_transition_or_not_found" }, 409);
+    } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+
 export default http;

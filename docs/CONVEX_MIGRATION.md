@@ -214,7 +214,7 @@ Para validar el cliente localmente:
 
 ```powershell
 git pull origin convexMigration
-python -m unittest tests.test_convex_client -v
+python -m unittest discover -s tests -p test_convex_client.py -v
 python -m unittest discover -s tests -v
 npm run test:convex
 npm run typecheck

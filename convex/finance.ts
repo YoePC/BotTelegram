@@ -232,8 +232,10 @@ export const searchFinancialHistory = internalQuery({
     const limit = Math.max(1, Math.min(20, Math.floor(a.limit ?? 10)));
     if (/^[DR][0-9]+$/i.test(value)) {
       const kind = value[0].toUpperCase() === "D" ? "deposit" : "payout";
+      const requestId = Number(value.slice(1));
+      if (!validId(requestId)) return [];
       const table = kind === "deposit" ? "deposit_requests" : "payout_requests";
-      const row = await ctx.db.query(table).withIndex("by_legacy_id", q => q.eq("id", Number(value.slice(1)))).unique();
+      const row = await ctx.db.query(table).withIndex("by_legacy_id", q => q.eq("id", requestId)).unique();
       if (!row) return [];
       const { destination_snapshot, ...safeRow } = row as any;
       return [{ ...safeRow, kind }];

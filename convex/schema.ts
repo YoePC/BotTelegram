@@ -15,7 +15,8 @@ export default defineSchema({
   matches: defineTable({
     id: v.number(), title: v.string(), game: v.string(), scheduled_at: v.string(),
     status: v.string(), created_by: v.number(), created_at: v.optional(v.string()),
-    competition_id: v.optional(v.number()),
+    competition_id: v.optional(v.number()), robot_a_id: v.optional(v.number()),
+    robot_b_id: v.optional(v.number()), winner_robot_id: v.optional(v.number()),
   }).index("by_legacy_id", ["id"])
     .index("by_status_scheduled", ["status", "scheduled_at"])
     .index("by_competition", ["competition_id"]),
@@ -27,7 +28,7 @@ export default defineSchema({
 
   results: defineTable({
     id: v.number(), match_id: v.number(), winner: v.string(), details: v.string(),
-    published_by: v.number(), created_at: v.optional(v.string()),
+    published_by: v.number(), created_at: v.optional(v.string()), winner_robot_id: v.optional(v.number()),
   }).index("by_legacy_id", ["id"]).index("by_match", ["match_id"]),
 
   audit_logs: defineTable({

@@ -115,8 +115,9 @@ async function buildRobotLeaderboard(ctx: any, competitionId?: number, limit = 1
   }
   for (const match of matches) {
     if (match.status !== "finished") continue;
-    if (match.robot_a_id !== undefined && match.robot_b_id !== undefined) {
-      if (match.winner_robot_id === undefined ||
+    if (match.robot_a_id !== undefined || match.robot_b_id !== undefined) {
+      if (match.robot_a_id === undefined || match.robot_b_id === undefined ||
+          match.winner_robot_id === undefined ||
           ![match.robot_a_id, match.robot_b_id].includes(match.winner_robot_id)) continue;
       const robotA = byId.get(match.robot_a_id);
       const robotB = byId.get(match.robot_b_id);
@@ -258,7 +259,8 @@ export const getGlobalRanking = internalQuery({
       if (match.status !== "finished") continue;
       const result: any = resultMap.get(match.id);
       if (!result) continue;
-      if (match.robot_a_id !== undefined && match.robot_b_id !== undefined) {
+      if (match.robot_a_id !== undefined || match.robot_b_id !== undefined) {
+        if (match.robot_a_id === undefined || match.robot_b_id === undefined) continue;
         const a = ranking.get(match.robot_a_id), b = ranking.get(match.robot_b_id);
         if (!a || !b || a.robot_id === b.robot_id || result.winner_robot_id === undefined) continue;
         const winner = ranking.get(result.winner_robot_id);

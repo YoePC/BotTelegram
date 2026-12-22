@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from bot.convex_client import ConvexHTTPClient
+from bot.convex_client import ConvexAPIError, ConvexHTTPClient
 
 
 class ConvexDatabase(ConvexHTTPClient):
@@ -131,14 +131,30 @@ class ConvexDatabase(ConvexHTTPClient):
         return await super().set_user_banned(telegram_id, banned, self._admin(admin_id))
 
     async def add_stream(self, match_id: int, platform: str, url: str, admin_id: int):
-        return await super().add_stream(match_id, platform, url, admin_id)
+        try:
+            return await super().add_stream(match_id, platform, url, admin_id)
+        except ConvexAPIError as error:
+            if error.status == 404:
+                return False
+            raise
 
     async def publish_result(self, match_id: int, winner: str, details: str, admin_id: int,
                              winner_robot_id: int | None = None):
-        return await super().publish_result(match_id, winner, details, admin_id, winner_robot_id)
+        try:
+            return await super().publish_result(match_id, winner, details, admin_id, winner_robot_id)
+        except ConvexAPIError as error:
+            if error.status in (404, 409):
+                return error.message
+            raise
 
     async def set_match_live(self, match_id: int, admin_id: int):
-        return await super().set_match_live(match_id, admin_id)
+        try:
+            result = await super().set_match_live(match_id, admin_id)
+            return result.get("status", "ok"), int(result.get("refunded", 0))
+        except ConvexAPIError as error:
+            if error.status in (404, 409):
+                return error.message, 0
+            raise
 
     async def get_admin_commissions(self):
         return await super().get_admin_commissions(self._admin())

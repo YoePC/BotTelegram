@@ -227,6 +227,16 @@ class AppwriteDatabase:
             }, tx)
         return str(ident)
 
+    async def list_robots(self) -> list[Any]:
+        rows = await self._rows("robots")
+        users = {u["telegram_id"]: u for u in await self._rows("users")}
+        enriched = []
+        for robot in rows:
+            owner = users.get(robot.get("owner_telegram_id"), {})
+            enriched.append({**robot, "first_name": owner.get("first_name"),
+                             "display_name": owner.get("display_name"), "username": owner.get("username")})
+        return sorted(enriched, key=lambda r: (str(r.get("name", "")).casefold(), int(r["id"])))
+
     async def list_user_robots(self, owner_telegram_id: int) -> list[Any]:
         rows = await self._query_rows("robots", {"owner_telegram_id": owner_telegram_id})
         return sorted(rows, key=lambda r: int(r["id"]), reverse=True)
@@ -429,14 +439,26 @@ class AppwriteDatabase:
             await self._update("users", user, {"is_banned": banned})
             return True
 
-    async def create_match(self, title: str, game: str, scheduled_at: str, admin_id: int, competition_id: int | None = None) -> int | str:
+    async def create_match(self, title: str, game: str, scheduled_at: str, admin_id: int, competition_id: int | None = None, robot_a_id: int | None = None, robot_b_id: int | None = None) -> int | str:
+        if (robot_a_id is None) != (robot_b_id is None) or (robot_a_id is not None and robot_a_id == robot_b_id):
+            return "invalid_participants"
         async with self._transaction() as tx:
+            if robot_a_id is not None:
+                robot_a = await self._one("robots", "id", robot_a_id, tx)
+                robot_b = await self._one("robots", "id", robot_b_id, tx)
+                if not robot_a or not robot_b:
+                    return "robot_not_found"
+                if competition_id is not None:
+                    registrations = await self._rows("competition_robots", tx)
+                    registered = {int(r["robot_id"]) for r in registrations if int(r["competition_id"]) == competition_id}
+                    if robot_a_id not in registered or robot_b_id not in registered:
+                        return "robots_not_registered"
             if competition_id is not None:
                 comp = await self._one("competitions", "id", competition_id, tx)
                 if not comp: return "competition_not_found"
                 if comp.get("status") not in ("registration", "active"): return "competition_inactive"
             ident = await self._next_id("matches", tx)
-            await self._insert("matches", {"id": ident, "title": title, "game": game, "scheduled_at": scheduled_at, "status": "scheduled", "created_by": admin_id, "created_at": _now(), "competition_id": competition_id}, tx)
+            await self._insert("matches", {"id": ident, "title": title, "game": game, "scheduled_at": scheduled_at, "status": "scheduled", "created_by": admin_id, "created_at": _now(), "competition_id": competition_id, "robot_a_id": robot_a_id, "robot_b_id": robot_b_id}, tx)
             await self._audit(admin_id, "create_match", ident, title, tx)
         return ident
 
@@ -470,7 +492,7 @@ class AppwriteDatabase:
             if match: rows.append({**stream, "title": match["title"]})
         return sorted(rows, key=lambda r: int(r["id"]), reverse=True)[:limit]
 
-    async def publish_result(self, match_id: int, winner: str, details: str, admin_id: int) -> str:
+    async def publish_result(self, match_id: int, winner: str, details: str, admin_id: int, winner_robot_id: int | None = None) -> str:
         async with self._transaction() as tx:
             match = await self._one("matches", "id", match_id, tx)
             if not match: return "not_found"
@@ -480,7 +502,13 @@ class AppwriteDatabase:
             left, right = (p.strip().casefold() for p in parts)
             normalized = winner.strip().casefold()
             draw = normalized in ("empate", "cancelado", "cancelada")
-            if not draw and normalized not in (left, right): return "invalid_winner"
+            if winner_robot_id is not None:
+                if draw or winner_robot_id not in (match.get("robot_a_id"), match.get("robot_b_id")):
+                    return "invalid_winner"
+                winner_robot = await self._one("robots", "id", winner_robot_id, tx)
+                if not winner_robot or winner_robot.get("name", "").strip().casefold() != normalized:
+                    return "invalid_winner"
+            elif not draw and normalized not in (left, right): return "invalid_winner"
             bets = [b for b in await self._query_rows("bets", {"match_id": match_id}, tx) if b.get("status") in ("waiting", "matched")]
             wallets = {w["telegram_id"]: w for w in await self._rows("wallets", tx)}
             async def refund(bet, reason):
@@ -498,7 +526,7 @@ class AppwriteDatabase:
                 paired = [b for b in bets if b.get("status") == "matched" and b.get("opponent_bet_id") in all_bets and int(b["id"]) < int(b["opponent_bet_id"])]
                 for bet in paired:
                     opponent = all_bets[bet["opponent_bet_id"]]
-                    winning_side = "A" if normalized == left else "B"
+                    winning_side = ("A" if winner_robot_id == match.get("robot_a_id") else "B") if winner_robot_id is not None else ("A" if normalized == left else "B")
                     winner_bet = bet if bet["robot_side"] == winning_side else opponent
                     payout = int(bet["amount"]) * 19 // 10
                     commission = int(bet["amount"]) * 2 - payout
@@ -517,7 +545,7 @@ class AppwriteDatabase:
                     active = any(b.get("user_id") == wallet["telegram_id"] and b.get("status") in ("waiting", "matched") for b in await self._rows("bets", tx))
                     if not active: await self._update("wallets", wallet, {"depleted_at": _now()}, tx)
             rid = await self._next_id("results", tx)
-            await self._insert("results", {"id": rid, "match_id": match_id, "winner": winner, "details": details, "published_by": admin_id, "created_at": _now()}, tx)
+            await self._insert("results", {"id": rid, "match_id": match_id, "winner": winner, "details": details, "published_by": admin_id, "created_at": _now(), "winner_robot_id": winner_robot_id}, tx)
             await self._update("matches", match, {"status": "finished"}, tx)
             await self._audit(admin_id, "publish_result", match_id, winner, tx)
         return "ok"

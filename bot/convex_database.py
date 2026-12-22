@@ -61,15 +61,6 @@ class ConvexDatabase(ConvexHTTPClient):
                 return False
             raise
 
-    async def set_user_banned(self, telegram_id: int, banned: bool):
-        try:
-            result = await super().set_user_banned(telegram_id, banned, self._admin())
-            return bool(result.get("updated"))
-        except ConvexAPIError as error:
-            if error.status == 404:
-                return False
-            raise
-
     async def create_robot(self, name: str, description: str, owner_telegram_id: int):
         result = await super().create_robot(name, description, owner_telegram_id)
         return int(result["robot_id"])

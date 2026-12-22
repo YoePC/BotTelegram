@@ -159,13 +159,14 @@ class ConvexDatabaseCompatibilityTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(missing, [])
 
-    def test_main_keeps_convex_out_of_active_storage_selection(self):
+    def test_main_exposes_convex_as_explicit_backend_and_keeps_sqlite_default(self):
         root = Path(__file__).resolve().parents[1]
         main_source = (root / "bot" / "main.py").read_text(encoding="utf-8")
         config_source = (root / "bot" / "config.py").read_text(encoding="utf-8")
-        self.assertNotIn("ConvexDatabase", main_source)
+        self.assertIn("from bot.convex_database import ConvexDatabase", main_source)
+        self.assertIn('if settings.storage_backend == "convex":', main_source)
         self.assertIn('storage_backend=os.getenv("STORAGE_BACKEND", "sqlite")', config_source)
-        self.assertIn('STORAGE_BACKEND debe ser \'sqlite\' o \'appwrite\'', main_source)
+        self.assertIn("STORAGE_BACKEND debe ser 'sqlite', 'appwrite' o 'convex'", main_source)
 
     async def test_initialize_is_noop_and_does_not_select_backend(self):
         db = FakeConvexDatabase()

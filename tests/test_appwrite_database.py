@@ -109,6 +109,10 @@ class AppwriteDatabaseTests(unittest.TestCase):
             self.assertEqual(stored_match["robot_b_id"], robot_b)
             lookup = await self.db.get_match_for_betting(match_id)
             self.assertEqual(lookup["robot_a_id"], robot_a)
+            self.assertEqual(
+                await self.db.publish_result(match_id, "Robot B", "", 9001),
+                "winner_robot_required",
+            )
             outcome = await self.db.publish_result(
                 match_id, "Robot B", "", 9001, winner_robot_id=robot_b,
             )

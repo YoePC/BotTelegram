@@ -158,4 +158,46 @@ describe("Convex cash finance workflows", () => {
     expect(rows[0]).toHaveProperty("masked_details", "***@example.com");
     expect(await t.query(internal.finance.listUserPayoutDestinations, { user_id: 405 })).toHaveLength(0);
   });
+
+  it("filters financial history by owner, kind, status and currency without exposing payout snapshots", async () => {
+    const t = convexTest(schema, modules);
+    const methodId = await t.mutation(internal.finance.createPaymentMethod, {
+      name: "Método USD", kind: "transferencia", currency: "USD", instructions: "Instrucciones",
+      recipient_label: "Cuenta", recipient_details_encrypted: "enc:v1:recipient", admin_id: 9001,
+    });
+    const depositId = await t.mutation(internal.finance.createDepositRequest, {
+      user_id: 808, payment_method_id: methodId, currency: "USD", amount_minor: 3000, reference: "REF-HISTORY",
+    });
+    await t.mutation(internal.finance.reviewDepositRequest, {
+      request_id: depositId, status: "verified", admin_id: 9001,
+    });
+    const destinationId = await t.mutation(internal.finance.createPayoutDestination, {
+      user_id: 808, kind: "zelle", currency: "USD", holder_name: "Titular",
+      encrypted_details: "enc:v1:destination", masked_details: "c***@example.com",
+    });
+    await t.run(async ctx => {
+      await ctx.db.insert("cash_accounts", { id: 1, user_id: 808, currency: "USD",
+        balance_minor: 5000, reserved_minor: 0, updated_at: new Date().toISOString() });
+    });
+    const payoutId = await t.mutation(internal.finance.createPayoutRequest, {
+      user_id: 808, destination_id: destinationId, amount_minor: 1000, encrypted_snapshot: "enc:v1:snapshot",
+    });
+    const history = await t.query(internal.finance.listFinancialHistory, {
+      user_id: 808, kind: "all", status: "all", currency: "USD", limit: 8, offset: 0,
+    });
+    expect(history).toHaveLength(2);
+    expect(history.map(x => x.kind).sort()).toEqual(["deposit", "payout"]);
+    expect(history.every(x => !("destination_snapshot" in x))).toBe(true);
+    expect(await t.query(internal.finance.getFinancialHistoryItem, {
+      user_id: 809, kind: "payout", request_id: payoutId,
+    })).toBeNull();
+    expect(await t.query(internal.finance.getFinancialHistoryItem, {
+      user_id: 808, kind: "deposit", request_id: depositId,
+    })).toMatchObject({ id: depositId, kind: "deposit", status: "verified" });
+    expect(await t.query(internal.finance.searchFinancialHistory, { query: "D" + depositId }))
+      .toMatchObject([{ id: depositId, kind: "deposit" }]);
+    expect(await t.query(internal.finance.searchFinancialHistory, { query: "808" }))
+      .toHaveLength(2);
+  });
+
 });

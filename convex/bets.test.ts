@@ -165,4 +165,37 @@ describe("Convex betting and wallet flows", () => {
     expect(history.some(row => row.status === "canceled")).toBe(false);
   });
 
+
+  it("settles bets by participant robot IDs rather than title text", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.users.register, { telegram_id: 701, first_name: "Dueño A" });
+    await t.mutation(internal.users.register, { telegram_id: 702, first_name: "Dueño B" });
+    await t.mutation(internal.users.register, { telegram_id: 703, first_name: "Apostador A" });
+    await t.mutation(internal.users.register, { telegram_id: 704, first_name: "Apostador B" });
+    const robotA = Number(await t.mutation(internal.robots.create, {
+      name: "Alpha", description: "", owner_telegram_id: 701,
+    }));
+    const robotB = Number(await t.mutation(internal.robots.create, {
+      name: "Beta", description: "", owner_telegram_id: 702,
+    }));
+    const matchId = await t.mutation(internal.matches.create, {
+      title: "Beta vs Alpha", game: "GalloFight",
+      scheduled_at: new Date(Date.now() + 86400000).toISOString(),
+      admin_id: 999, robot_a_id: robotA, robot_b_id: robotB,
+    });
+    const betA = await t.mutation(internal.bets.placeBet, {
+      match_id: Number(matchId), user_id: 703, side: "A", amount: 100,
+    });
+    if (betA.status !== "waiting") throw new Error("Expected first bet to wait");
+    await t.mutation(internal.bets.acceptBet, { bet_id: betA.bet_id, user_id: 704 });
+    expect(await t.mutation(internal.matches.publishResult, {
+      match_id: Number(matchId), winner: "Beta", winner_robot_id: robotB,
+      details: "Beta ganó aunque el título muestre otro orden", admin_id: 999,
+    })).toBe("ok");
+    const winnerBets = await t.query(internal.bets.listUserBets, { user_id: 704 });
+    const loserBets = await t.query(internal.bets.listUserBets, { user_id: 703 });
+    expect(winnerBets[0].status).toBe("won");
+    expect(loserBets[0].status).toBe("lost");
+  });
+
 });

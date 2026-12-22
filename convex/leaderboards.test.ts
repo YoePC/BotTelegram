@@ -153,6 +153,8 @@ describe("leaderboards and competition statistics", () => {
     const byCompetition = await t.query(internal.robots.getCompetitionLeaderboard, {
       competition_id: competitionId, limit: 10,
     });
+    expect(byCompetition).not.toBeNull();
+    if (byCompetition === null) throw new Error("Expected competition leaderboard");
     expect(byCompetition).toHaveLength(2);
     expect(byCompetition[0]).toMatchObject({ robot_id: robotA, wins: 1, losses: 0 });
     expect(byCompetition[1]).toMatchObject({ robot_id: robotB, wins: 0, losses: 1 });

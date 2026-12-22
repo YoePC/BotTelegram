@@ -98,14 +98,10 @@ async function buildRobotLeaderboard(ctx: any, competitionId?: number, limit = 1
     robot_id: robot.id, name: robot.name, owner_telegram_id: robot.owner_telegram_id,
     wins: 0, losses: 0, played: 0, win_rate: 0,
   }] as const));
-  const [matches, results] = await Promise.all([
-    competitionId === undefined
-      ? ctx.db.query("matches").collect()
-      : ctx.db.query("matches").withIndex("by_competition", (q: any) =>
-          q.eq("competition_id", competitionId)).collect(),
-    ctx.db.query("results").collect(),
-  ]);
-  const resultByMatch = new Map(results.map((row: any) => [row.match_id, row]));
+  const matches = competitionId === undefined
+    ? await ctx.db.query("matches").collect()
+    : await ctx.db.query("matches").withIndex("by_competition", (q: any) =>
+        q.eq("competition_id", competitionId)).collect();
   for (const match of matches) {
     if (match.status !== "finished") continue;
     if (match.robot_a_id !== undefined || match.robot_b_id !== undefined) {

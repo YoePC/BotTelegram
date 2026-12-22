@@ -99,7 +99,11 @@ class ConvexDatabase(ConvexHTTPClient):
 
     async def claim_recharge(self, telegram_id: int):
         result = await super().claim_recharge(telegram_id)
-        return result.get("status", "invalid_response"), int(result.get("seconds", 0))
+        if isinstance(result, list) and len(result) == 2:
+            return str(result[0]), int(result[1])
+        if isinstance(result, dict):
+            return result.get("status", "invalid_response"), int(result.get("seconds", 0))
+        return "invalid_response", 0
     async def list_competitions(self, include_all: bool = False):
         return await super().list_competitions(include_finished=include_all)
 

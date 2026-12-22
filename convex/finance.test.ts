@@ -101,6 +101,28 @@ describe("Convex cash finance workflows", () => {
     expect(ledger.map(x => x.kind).sort()).toEqual(["payout_release", "payout_reserve"]);
   });
 
+  it("does not expose encrypted payout snapshots in administrative payout lists", async () => {
+    const t = convexTest(schema, modules);
+    const destinationId = await t.mutation(internal.finance.createPayoutDestination, {
+      user_id: 505, kind: "bank_account", currency: "USD", holder_name: "Titular",
+      encrypted_details: "fernet:destination", masked_details: "****1234",
+    });
+    await t.run(async ctx => {
+      await ctx.db.insert("cash_accounts", {
+        id: 1, user_id: 505, currency: "USD", balance_minor: 5000,
+        reserved_minor: 0, updated_at: new Date().toISOString(),
+      });
+    });
+    await t.mutation(internal.finance.createPayoutRequest, {
+      user_id: 505, destination_id: destinationId, amount_minor: 1000,
+      encrypted_snapshot: "fernet:secret-snapshot",
+    });
+    const rows = await t.query(internal.finance.listPayoutRequests, {});
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).not.toHaveProperty("destination_snapshot");
+    expect(rows[0]).toHaveProperty("amount_minor", 1000);
+  });
+
   it("does not expose encrypted payout destination data in a user's destination list", async () => {
     const t = convexTest(schema, modules);
     await t.mutation(internal.finance.createPayoutDestination, {

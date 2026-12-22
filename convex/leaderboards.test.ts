@@ -106,7 +106,7 @@ describe("leaderboards and competition statistics", () => {
         competition_id: competitionId, robot_id: robotId, telegram_id: telegramId,
       });
     }
-    const create = (a?: number, b?: number) => t.mutation(internal.matches.create, {
+    const create = (a: number, b: number) => t.mutation(internal.matches.create, {
       title: "Robo A vs Robo B", game: "GalloFight",
       scheduled_at: new Date(Date.now() + 86400000).toISOString(),
       admin_id: 999, competition_id: competitionId,

@@ -44,7 +44,7 @@ def admin_keyboard() -> ReplyKeyboardMarkup:
             [KeyboardButton(text="🏆 Competencias"), KeyboardButton(text="📊 Comisiones")],
             [KeyboardButton(text="👥 Usuarios"), KeyboardButton(text="💳 Métodos de pago")],
             [KeyboardButton(text="💵 Depósitos"), KeyboardButton(text="🏦 Destinos de cobro")],
-            [KeyboardButton(text="💸 Retiros")],
+            [KeyboardButton(text="💸 Retiros"), KeyboardButton(text="📈 Centro de pagos")],
             [KeyboardButton(text="➕ Crear Tope"), KeyboardButton(text="❔ Ayuda")],
         ],
         resize_keyboard=True,
@@ -95,6 +95,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
                 InlineKeyboardButton(text=f"🏁 Finalizados ({len(finished)})", callback_data="adminmatches:finished"),
                 InlineKeyboardButton(text=f"🏆 Competencias ({len(competitions)})", callback_data="admincompetitions"),
             ],
+            [InlineKeyboardButton(text="📈 Centro de control de pagos", callback_data="adminpayments")],
             [InlineKeyboardButton(text="📊 Comisiones", callback_data="admincomm")],
             [InlineKeyboardButton(text="📚 Historial de Topes", callback_data="adminmatchhistory")],
             [InlineKeyboardButton(text="🏆 Historial de competencias", callback_data="admincomphistory")],
@@ -1218,6 +1219,85 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             "Esta información solo se muestra en el chat privado de administradores.",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
         )
+
+    async def show_payment_center(target, edit: bool = False) -> None:
+        deposits = await db.list_deposit_requests(limit=100)
+        payouts = await db.list_payout_requests(limit=100)
+        deposit_counts = {
+            status: sum(1 for item in deposits if item["status"] == status)
+            for status in ("pending_review", "verified", "rejected")
+        }
+        payout_counts = {
+            status: sum(1 for item in payouts if item["status"] == status)
+            for status in ("pending_review", "approved", "paid", "rejected", "cancelled")
+        }
+        pending_deposits = deposit_counts["pending_review"]
+        pending_payouts = payout_counts["pending_review"]
+        approved_payouts = payout_counts["approved"]
+        rows = [
+            [InlineKeyboardButton(text=f"📥 Revisar depósitos ({pending_deposits})", callback_data="adminpayments:deposits")],
+            [InlineKeyboardButton(text=f"💸 Revisar retiros ({pending_payouts})", callback_data="adminwithdraw:list")],
+            [InlineKeyboardButton(text=f"🏦 Pagos aprobados por completar ({approved_payouts})", callback_data="adminwithdraw:list")],
+            [InlineKeyboardButton(text="🔄 Actualizar", callback_data="adminpayments")],
+            [InlineKeyboardButton(text="⬅️ Volver al panel", callback_data="adminhome")],
+        ]
+        body = "\n".join([
+            "📈 CENTRO DE CONTROL DE PAGOS",
+            "━━━━━━━━━━━━━━━━━━━━",
+            "DEPÓSITOS",
+            f"🟡 Pendientes de revisión: {pending_deposits}",
+            f"🟢 Verificados: {deposit_counts['verified']}",
+            f"🔴 Rechazados: {deposit_counts['rejected']}",
+            "",
+            "RETIROS",
+            f"🟡 Pendientes de revisión: {pending_payouts}",
+            f"🔵 Aprobados · falta pagar: {approved_payouts}",
+            f"🟢 Pagados: {payout_counts['paid']}",
+            f"🔴 Rechazados: {payout_counts['rejected']}",
+            f"⚪ Cancelados: {payout_counts['cancelled']}",
+            "",
+            "Las transferencias se ejecutan externamente; este panel registra su revisión y estado.",
+        ])
+        markup = InlineKeyboardMarkup(inline_keyboard=rows)
+        if edit:
+            await edit_message_if_changed(target.message, body, reply_markup=markup)
+        else:
+            await target.answer(body, reply_markup=markup)
+
+    @dp.message(F.text == "📈 Centro de pagos")
+    async def admin_payment_center_message(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ No autorizado.")
+            return
+        await show_payment_center(message)
+
+    @dp.callback_query(F.data == "adminpayments")
+    async def admin_payment_center_callback(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        await show_payment_center(callback, edit=True)
+        await callback.answer()
+
+    @dp.callback_query(F.data == "adminpayments:deposits")
+    async def admin_payment_center_deposits(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        items = await db.list_deposit_requests(status="pending_review", limit=50)
+        rows = [[InlineKeyboardButton(
+            text=f"#{item['id']} · {int(item['amount_minor']) / 100:.2f} {item['currency']}",
+            callback_data=f"admindeposit:view:{item['id']}",
+        )] for item in items]
+        rows.append([InlineKeyboardButton(text="⬅️ Volver al centro de pagos", callback_data="adminpayments")])
+        body = "📥 DEPÓSITOS PENDIENTES\n━━━━━━━━━━━━━━━━━━━━"
+        if not items:
+            body += "\nNo hay depósitos pendientes de revisión."
+        await edit_message_if_changed(
+            callback.message, body,
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        )
+        await callback.answer()
 
     async def show_payout_requests(target, edit: bool = False) -> None:
         requests = await db.list_payout_requests(status="pending_review", limit=50)

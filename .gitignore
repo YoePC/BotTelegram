@@ -10,3 +10,7 @@ data/
 *.sqlite
 *.sqlite3
 .DS_Store
+
+# Convex / Node.js local development
+node_modules/
+.env.local

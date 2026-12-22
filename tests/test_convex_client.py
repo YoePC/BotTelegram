@@ -106,7 +106,7 @@ class ConvexHTTPClientTests(unittest.IsolatedAsyncioTestCase):
         client.request = fake_request
         import json
         clear_details = json.dumps({"zelle_contact": "cliente@example.com"})
-        with patch("bot.payment_security.decrypt_payment_details", return_value=clear_details) as decrypt, \\
+        with patch("bot.payment_security.decrypt_payment_details", return_value=clear_details) as decrypt, \
              patch("bot.payment_security.encrypt_payment_details", return_value="enc:v1:snapshot") as encrypt:
             result = await client.create_payout_request_from_destination(123, 9, 2500)
         self.assertEqual(result, {"request_id": 77})

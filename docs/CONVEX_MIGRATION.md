@@ -388,7 +388,7 @@ Al publicar un resultado de un combate con participantes identificados:
 - Empate o cancelación no asignan ganador y reembolsan las apuestas según el flujo existente.
 - La liquidación de apuestas determina el lado ganador mediante los IDs A/B, no por el texto del título.
 
-Para los combates antiguos sin IDs se conserva el mecanismo anterior basado en el título y el texto del ganador. No se intentan relacionar robots con resultados antiguos por coincidencia de nombres. Las consultas de ranking compatibles con la interfaz SQLite/Appwrite mantienen el cálculo histórico por título y nombre exacto cuando los IDs no existen; no escriben ni infieren IDs para esos registros. Tampoco se cuentan combates programados, pendientes, empates, cancelaciones ni resultados sin ganador inequívoco.
+Para los combates antiguos sin IDs se conserva el mecanismo anterior basado en el título y el texto del ganador en las vistas/historiales compatibles. Los rankings global y por competencia solo contabilizan combates con `robot_a_id`, `robot_b_id` y ganador explícito válido; así se evita atribuir estadísticas por coincidencias de nombres o duplicar registros históricos. No se escriben ni infieren IDs retrospectivamente. Tampoco se cuentan combates programados, pendientes, empates, cancelaciones ni resultados sin ganador inequívoco.
 
 Nuevas consultas privadas:
 - `GET /bot/leaderboards/robots?limit=10`: ranking general; incluye robots con cero combates.
@@ -436,7 +436,7 @@ Cobertura de la interfaz:
 - Finanzas: métodos de pago, depósitos, destinos de retiro, saldos, historial, solicitudes y revisión administrativa.
 - Consultas de destinos administrativos: el ciphertext viaja únicamente por la conexión privada del bot; el descifrado permanece en Python. La consulta de detalles y su auditoría siguen siendo operaciones separadas, como en los handlers actuales.
 
-Se añadieron rutas privadas para perfil de robot, ranking global, comisiones y consulta/auditoría administrativa de destinos. Las clasificaciones conservan compatibilidad con combates históricos por título y nombre cuando no existen IDs; no se generan IDs retrospectivamente.
+Se añadieron rutas privadas para perfil de robot, ranking global, comisiones y consulta/auditoría administrativa de destinos. Los perfiles e historiales pueden seguir mostrando combates antiguos mediante sus datos textuales; las clasificaciones solo contabilizan combates con IDs explícitos de ambos participantes y del ganador, sin generar IDs retrospectivamente.
 
 **Compatibilidad de despliegue:** `bot/main.py` no se modifica y no selecciona `ConvexDatabase`. `initialize()` del adaptador es intencionalmente una operación vacía: no migra datos, no crea ni altera tablas y no conmuta el backend. No configurar `STORAGE_BACKEND=convex` todavía.
 

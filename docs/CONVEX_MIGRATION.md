@@ -175,3 +175,24 @@ pip install -r requirements.txt
 Convex CLI solicitará autenticación y vinculará el proyecto. `CONVEX_URL` identifica el deployment y `CONVEX_SITE_URL` la base HTTP Actions; ambos se generan durante `npx convex dev`. Configura `BOT_API_SECRET` con el mismo valor en el entorno privado del bot y en Convex, y configura `BOT_ADMIN_IDS` en Convex. No pegues aquí tokens ni claves.
 
 Después de añadir o modificar funciones, deja `npx convex dev` activo para que publique los cambios y ejecuta `npm run typecheck` en otra terminal. **No cambies todavía `STORAGE_BACKEND` ni ejecutes un importador.**
+
+
+### Pruebas automatizadas de Convex
+
+Se incorporó Vitest con `convex-test` para ejecutar las mutations y queries sobre una base en memoria, sin tocar el deployment ni los datos reales. La primera suite cubre:
+- Descuento de saldo al apostar y aceptación manual por el lado opuesto.
+- Liquidación del ganador, comisión e idempotencia al intentar publicar dos veces el resultado.
+- Rechazo de importes inválidos sin modificar el saldo.
+- Reembolso de apuestas pendientes sin rival al iniciar el combate.
+- Recarga virtual después del periodo de espera.
+
+Después de actualizar la rama, ejecutar:
+
+```powershell
+npm install
+npm run test:convex
+npm run typecheck
+python -m unittest discover -s tests -v
+```
+
+Estas pruebas en memoria validan la lógica de las funciones, pero no sustituyen una prueba manual controlada en un deployment de desarrollo. Si alguna falla, no conectar todavía el bot ni cambiar el backend activo.

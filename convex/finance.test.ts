@@ -175,10 +175,6 @@ describe("Convex cash finance workflows", () => {
       user_id: 808, kind: "zelle", currency: "USD", holder_name: "Titular",
       encrypted_details: "enc:v1:destination", masked_details: "c***@example.com",
     });
-    await t.run(async ctx => {
-      await ctx.db.insert("cash_accounts", { id: 1, user_id: 808, currency: "USD",
-        balance_minor: 5000, reserved_minor: 0, updated_at: new Date().toISOString() });
-    });
     const payoutId = await t.mutation(internal.finance.createPayoutRequest, {
       user_id: 808, destination_id: destinationId, amount_minor: 1000, encrypted_snapshot: "enc:v1:snapshot",
     });

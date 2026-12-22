@@ -74,6 +74,35 @@ def _key(row: dict[str, Any], field: str | tuple[str, ...]) -> Any:
 def _integer_or_zero(value: Any) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
+def normalize_appwrite_rows(
+    table: str, rows: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Convierte IDs numéricos y recupera claves de metadatos TablesDB."""
+    normalized: list[dict[str, Any]] = []
+    integer_fields = set(INTEGER_FIELDS.get(table, ()))
+    for original in rows:
+        row = dict(original)
+        row_id = row.get("_row_id")
+        for field in integer_fields:
+            value = row.get(field)
+            if isinstance(value, str) and value.strip().lstrip("-").isdigit():
+                row[field] = int(value.strip())
+        if table in {"users", "wallets"} and row.get("telegram_id") is None:
+            if isinstance(row_id, str) and row_id.lstrip("-").isdigit():
+                row["telegram_id"] = int(row_id)
+        elif table == "competition_robots":
+            if row.get("competition_id") is None or row.get("robot_id") is None:
+                if isinstance(row_id, str) and "_" in row_id:
+                    left, right = row_id.split("_", 1)
+                    if left.lstrip("-").isdigit() and right.lstrip("-").isdigit():
+                        row.setdefault("competition_id", int(left))
+                        row.setdefault("robot_id", int(right))
+        elif table not in {"users", "wallets"} and row.get("id") is None:
+            if isinstance(row_id, str) and row_id.lstrip("-").isdigit():
+                row["id"] = int(row_id)
+        normalized.append(row)
+    return normalized
+
 
 def validate_data(data: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
     """Devuelve un informe sin incluir valores de campos sensibles."""
@@ -231,7 +260,8 @@ async def read_appwrite_store(store: Any) -> dict[str, list[dict[str, Any]]]:
 
     data = {}
     for table in TABLES:
-        data[table] = [_dict(row) for row in await store.list_rows(table, limit=500)]
+        raw_rows = [_dict(row) for row in await store.list_rows(table, limit=500)]
+        data[table] = normalize_appwrite_rows(table, raw_rows)
     return data
 
 

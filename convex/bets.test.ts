@@ -7,13 +7,15 @@ import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.ts");
 
-async function createMatch(t: ReturnType<typeof convexTest>) {
-  return await t.mutation(internal.matches.create, {
+async function createMatch(t: ReturnType<typeof convexTest>): Promise<number> {
+  const matchId = await t.mutation(internal.matches.create, {
     title: "Robot Rojo vs Robot Azul",
     game: "GalloFight",
     scheduled_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     admin_id: 999,
   });
+  if (typeof matchId !== "number") throw new Error("Could not create test match");
+  return matchId;
 }
 
 describe("Convex betting and wallet flows", () => {

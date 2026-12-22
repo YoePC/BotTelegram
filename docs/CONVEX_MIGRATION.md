@@ -273,3 +273,12 @@ python -m unittest discover -s tests -v
 ```
 
 No cambiar STORAGE_BACKEND, no ejecutar importaciones y no probar con dinero real. Esta entrega requiere validar primero las pruebas automáticas y luego completar las operaciones financieras restantes.
+
+
+### Séptima entrega: consulta segura de métodos de pago
+
+Se añadió `GET /bot/payment-methods/get?method_id=...`, protegido por el secreto Bearer del servicio. Devuelve el registro de un método activo, incluido el ciphertext Fernet, únicamente al backend Python; el cliente `ConvexHTTPClient.get_payment_method` lo descifra localmente con `PAYMENT_DATA_ENCRYPTION_KEY`. El bot debe mostrar al usuario solo el resultado descifrado necesario para realizar la transferencia, nunca el ciphertext ni la respuesta HTTP cruda.
+
+Además, `listPayoutRequests` elimina `destination_snapshot` de los resultados. Los detalles del destino permanecen disponibles solo mediante la ruta de detalle individual, que registra auditoría antes de responder. Se añadieron pruebas para ambas protecciones.
+
+Esta entrega amplía el transporte y la protección de datos, pero no conecta todavía los handlers del bot con Convex ni completa el adaptador de almacenamiento. Mantén SQLite/Appwrite activo.

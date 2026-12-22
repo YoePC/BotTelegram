@@ -5,9 +5,7 @@ la validación funcional y la migración de datos estén aprobadas.
 """
 from __future__ import annotations
 
-import json
 import os
-from typing import Any
 
 from bot.convex_client import ConvexAPIError, ConvexHTTPClient
 

@@ -318,6 +318,7 @@ async def run_user_bot(settings, db) -> None:
     pending_display_names: set[int] = set()
     deposit_drafts: dict[int, dict[str, object]] = {}
     payout_drafts: dict[int, dict[str, str]] = {}
+    withdraw_drafts: dict[int, dict[str, int | str]] = {}
     async def register(message: Message) -> None:
         if message.from_user:
             await db.register_user(
@@ -1309,6 +1310,118 @@ async def run_user_bot(settings, db) -> None:
         await message.answer("\n".join(lines))
 
 
+    @dp.callback_query(F.data == "cash:withdraw")
+    async def begin_cash_withdrawal(callback: CallbackQuery) -> None:
+        if not callback.from_user or not callback.message:
+            await callback.answer()
+            return
+        destinations = [
+            item for item in await db.list_user_payout_destinations(callback.from_user.id)
+            if item["is_active"]
+        ]
+        if not destinations:
+            await callback.message.answer(
+                "No tienes destinos activos. Registra una cuenta bancaria o Zelle en «Mis destinos de cobro» antes de solicitar un retiro."
+            )
+            await callback.answer()
+            return
+        lines = ["💸 SOLICITAR RETIRO", "", "Selecciona el destino. Solo puedes retirar fondos monetarios acreditados tras verificar un depósito."]
+        rows = []
+        for item in destinations:
+            balance = await db.get_cash_balance(callback.from_user.id, item["currency"])
+            available = int(balance["available_minor"])
+            lines.append(
+                f"{item['currency']}: disponible {available // 100}.{available % 100:02d}"
+            )
+            if available > 0:
+                rows.append([InlineKeyboardButton(
+                    text=f"#{item['id']} · {item['masked_details']} · {item['currency']}",
+                    callback_data=f"cash:dest:{item['id']}",
+                )])
+        if not rows:
+            lines.extend(["", "No tienes saldo monetario disponible para retirar."])
+        rows.append([InlineKeyboardButton(text="⬅️ Volver al perfil", callback_data="profile:back")])
+        await callback.message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("cash:dest:"))
+    async def choose_cash_withdrawal_destination(callback: CallbackQuery) -> None:
+        if not callback.from_user or not callback.message or not callback.data:
+            await callback.answer()
+            return
+        raw_id = callback.data.rsplit(":", 1)[-1]
+        destination_id = parse_positive_callback_int(raw_id)
+        if destination_id is None:
+            await callback.answer("Destino no válido.", show_alert=True)
+            return
+        destinations = await db.list_user_payout_destinations(callback.from_user.id)
+        destination = next(
+            (item for item in destinations if int(item["id"]) == destination_id and item["is_active"]),
+            None,
+        )
+        if not destination:
+            await callback.answer("Ese destino no está disponible en tu perfil.", show_alert=True)
+            return
+        balance = await db.get_cash_balance(callback.from_user.id, destination["currency"])
+        available = int(balance["available_minor"])
+        if available <= 0:
+            await callback.answer("No tienes saldo disponible en esa moneda.", show_alert=True)
+            return
+        withdraw_drafts[callback.from_user.id] = {
+            "destination_id": destination_id,
+            "available_minor": available,
+            "currency": destination["currency"],
+        }
+        await callback.message.answer(
+            f"Destino: {destination['masked_details']} · {destination['currency']}\n"
+            f"Disponible: {available // 100}.{available % 100:02d} {destination['currency']}\n\n"
+            "Escribe el importe que deseas retirar (ejemplo: 25.50). "
+            "El importe quedará reservado mientras el administrador revisa la solicitud. "
+            "Escribe /cancelar para salir."
+        )
+        await callback.answer()
+
+    @dp.message(lambda message: bool(message.from_user and message.from_user.id in withdraw_drafts))
+    async def receive_cash_withdrawal_amount(message: Message) -> None:
+        if not message.from_user or not message.text:
+            return
+        user_id = message.from_user.id
+        value = message.text.strip()
+        if value == "/cancelar":
+            withdraw_drafts.pop(user_id, None)
+            await message.answer("Solicitud de retiro cancelada. No se reservó saldo.")
+            return
+        try:
+            amount = Decimal(value.replace(",", "."))
+            minor = amount * 100
+            if not amount.is_finite() or amount <= 0 or minor != minor.to_integral_value():
+                raise InvalidOperation
+            amount_minor = int(minor)
+        except (InvalidOperation, ValueError):
+            await message.answer("Importe no válido. Escribe una cantidad positiva con máximo dos decimales, por ejemplo 25.50, o /cancelar.")
+            return
+        draft = withdraw_drafts[user_id]
+        if amount_minor > int(draft["available_minor"]):
+            await message.answer("El importe supera tu saldo disponible. Escribe una cantidad menor o /cancelar.")
+            return
+        try:
+            request_id = await db.create_payout_request(
+                user_id, int(draft["destination_id"]), amount_minor
+            )
+        except ValueError as error:
+            withdraw_drafts.pop(user_id, None)
+            await message.answer(f"No se pudo crear el retiro: {error}")
+            return
+        currency = str(draft["currency"])
+        withdraw_drafts.pop(user_id, None)
+        await message.answer(
+            f"✅ Solicitud de retiro #{request_id} creada por "
+            f"{amount_minor // 100}.{amount_minor % 100:02d} {currency}.\n"
+            "El importe quedó reservado y no está disponible para otras operaciones. "
+            "Un administrador revisará la solicitud y realizará la transferencia externamente. "
+            "El retiro no se considera pagado hasta que se registre su referencia externa."
+        )
+
     @dp.callback_query(F.data == "profile:payouts")
     async def show_payout_destinations(callback: CallbackQuery) -> None:
         if not callback.from_user or not callback.message:
@@ -1353,6 +1466,7 @@ async def run_user_bot(settings, db) -> None:
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="✏️ Cambiar mi nombre", callback_data="profile:rename")],
                 [InlineKeyboardButton(text="💳 Mis destinos de cobro", callback_data="profile:payouts")],
+                [InlineKeyboardButton(text="💸 Solicitar retiro", callback_data="cash:withdraw")],
             ]),
         )
         await callback.answer()
@@ -1456,7 +1570,8 @@ async def run_user_bot(settings, db) -> None:
         display_name = user["display_name"] or "Sin configurar"
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="✏️ Cambiar mi nombre", callback_data="profile:rename")],
-            [InlineKeyboardButton(text="💳 Mis destinos de cobro", callback_data="profile:payouts")]
+            [InlineKeyboardButton(text="💳 Mis destinos de cobro", callback_data="profile:payouts")],
+            [InlineKeyboardButton(text="💸 Solicitar retiro", callback_data="cash:withdraw")]
         ])
         await message.answer(
             "👤 TU PERFIL\n"

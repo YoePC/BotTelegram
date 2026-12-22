@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "convex dev",
     "deploy": "convex deploy",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "convex codegen && tsc --noEmit",
     "test:convex": "vitest run",
     "test:convex:watch": "vitest"
   },

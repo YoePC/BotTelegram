@@ -43,6 +43,15 @@ class ConvexHTTPClientTests(unittest.IsolatedAsyncioTestCase):
             ("GET", "/bot/results/list", None, {"limit": 15}),
         ])
 
+    async def test_leaderboard_and_competition_stats_use_private_routes(self):
+        client = FakeConvexClient()
+        await client.get_user_leaderboard(limit=25)
+        await client.get_competition_stats(8)
+        self.assertEqual(client.calls, [
+            ("GET", "/bot/leaderboards/users", None, {"limit": 25}),
+            ("GET", "/bot/competitions/stats", None, {"competition_id": 8}),
+        ])
+
     async def test_rejects_non_private_paths(self):
         client = FakeConvexClient()
         with self.assertRaises(ValueError):

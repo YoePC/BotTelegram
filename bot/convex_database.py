@@ -61,6 +61,16 @@ class ConvexDatabase(ConvexHTTPClient):
                 return False
             raise
 
+    async def list_users(self, limit: int = 10, offset: int = 0,
+                         banned_only: bool | None = None):
+        return await super().list_users(self._admin(), limit, offset, banned_only)
+
+    async def search_users(self, term: str, limit: int = 10):
+        return await super().search_users(self._admin(), term, limit)
+
+    async def count_users(self, banned_only: bool | None = None):
+        return await super().count_users(self._admin(), banned_only)
+
     async def create_robot(self, name: str, description: str, owner_telegram_id: int):
         result = await super().create_robot(name, description, owner_telegram_id)
         return int(result["robot_id"])

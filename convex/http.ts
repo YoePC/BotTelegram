@@ -578,6 +578,20 @@ http.route({
   }),
 });
 http.route({
+  path: "/bot/payment-methods/get", method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const methodId = Number(new URL(request.url).searchParams.get("method_id"));
+      if (!Number.isSafeInteger(methodId) || methodId <= 0) return json({ error: "invalid_method_id" }, 400);
+      const row = await ctx.runQuery(internal.finance.getPaymentMethodForAdmin, { method_id: methodId });
+      if (!row || !row.is_active) return json({ error: "not_found" }, 404);
+      // El ciphertext solo viaja al servicio privado del bot; nunca se entrega al cliente Telegram.
+      return json(row);
+    } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+http.route({
   path: "/bot/deposits/create", method: "POST",
   handler: httpAction(async (ctx, request) => {
     if (!authorized(request)) return json({ error: "unauthorized" }, 401);

@@ -97,6 +97,42 @@ Comparar origen y destino por:
 
 El informe debe terminar con PASS/FAIL y detalle de diferencias. Cualquier diferencia financiera bloquea el corte; no se permite autocorregirla.
 
+
+## 5.1 Preflight implementado (solo lectura)
+
+La primera herramienta de inspección está disponible en
+`scripts/preflight_convex_migration.py`. Ejecutar desde la raíz del proyecto:
+
+```powershell
+python -m scripts.preflight_convex_migration --source sqlite
+python -m scripts.preflight_convex_migration --source appwrite
+```
+
+Para guardar un informe JSON fuera del repositorio:
+
+```powershell
+python -m scripts.preflight_convex_migration --source sqlite --report "$env:TEMP\\gallofight-preflight.json"
+```
+
+El comando SQLite abre la base con `mode=ro` y `PRAGMA query_only=ON`, ejecuta
+integrity_check y foreign_key_check. Appwrite utiliza exclusivamente list_rows
+paginado. Ninguna fuente se modifica. Los informes contienen conteos y códigos
+de hallazgos, no datos de pago ni ciphertext.
+
+Los hallazgos iniciales cubren claves duplicadas, referencias huérfanas,
+valores monetarios fuera del entero seguro, monedas inválidas, cuentas
+duplicadas, claves de idempotencia y referencias de depósitos repetidas,
+conciliación de cash_accounts contra cash_ledger y correspondencia de estados
+de depósitos/retiros con sus movimientos. El preflight es una primera barrera,
+no sustituye la reconciliación posterior ni demuestra que el origen esté
+congelado. No usar `--report` dentro de una carpeta pública o sincronizada.
+
+Pruebas:
+```powershell
+python -m py_compile scripts/preflight_convex_migration.py tests/test_preflight_convex_migration.py
+python -m unittest tests.test_preflight_convex_migration -v
+```
+
 ## 6. Ensayos obligatorios en desarrollo
 
 - Importar dos veces el mismo snapshot: la segunda ejecución no crea duplicados y confirma igualdad de contenido.

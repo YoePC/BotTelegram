@@ -704,6 +704,7 @@ class AppwriteDatabase:
         return {
             "id": match.get("id"),
             "title": match.get("title"),
+            "game": match.get("game"),
             "status": match.get("status"),
             "scheduled_at": match.get("scheduled_at"),
             "robot_a_id": match.get("robot_a_id"),

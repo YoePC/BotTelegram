@@ -158,6 +158,23 @@ export const listUserPayoutDestinations = internalQuery({
   },
 });
 
+export const getPayoutDestinationForUser = internalQuery({
+  args: { user_id: v.number(), destination_id: v.number() },
+  handler: async (ctx, a) => {
+    if (!validId(a.user_id) || !validId(a.destination_id)) return null;
+    const row = await ctx.db.query("payout_destinations")
+      .withIndex("by_legacy_id", q => q.eq("id", a.destination_id)).unique();
+    if (!row || row.user_id !== a.user_id || !row.is_active) return null;
+    // Solo el servicio privado puede recibir el ciphertext; nunca se incluye
+    // en listUserPayoutDestinations ni en respuestas públicas de Telegram.
+    return {
+      id: row.id, user_id: row.user_id, kind: row.kind, currency: row.currency,
+      holder_name: row.holder_name, encrypted_details: row.details,
+      masked_details: row.masked_details,
+    };
+  },
+});
+
 export const deactivatePayoutDestination = internalMutation({
   args: { user_id: v.number(), destination_id: v.number() },
   handler: async (ctx, a) => {

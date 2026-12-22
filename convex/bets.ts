@@ -204,6 +204,37 @@ export const getUserBetStats = internalQuery({
   },
 });
 
+export const getLeaderboard = internalQuery({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const limit = Math.max(1, Math.min(100, Math.floor(args.limit ?? 10)));
+    const [users, bets] = await Promise.all([
+      ctx.db.query("users").collect(), ctx.db.query("bets").collect(),
+    ]);
+    const byUser = new Map<number, { wins: number; losses: number; total: number }>();
+    for (const bet of bets) {
+      if (bet.status !== "won" && bet.status !== "lost") continue;
+      const stats = byUser.get(bet.user_id) ?? { wins: 0, losses: 0, total: 0 };
+      if (bet.status === "won") stats.wins++;
+      else stats.losses++;
+      stats.total++;
+      byUser.set(bet.user_id, stats);
+    }
+    return users.filter(user => !user.is_banned).flatMap(user => {
+      const stats = byUser.get(user.telegram_id);
+      if (!stats || stats.total === 0) return [];
+      return [{
+        user_id: user.telegram_id, first_name: user.first_name,
+        display_name: user.display_name, username: user.username,
+        wins: stats.wins, losses: stats.losses, settled: stats.total,
+        win_rate: Math.round((stats.wins / stats.total) * 10000) / 100,
+      }];
+    }).sort((a, b) => b.wins - a.wins || b.win_rate - a.win_rate ||
+      a.losses - b.losses || a.user_id - b.user_id)
+      .slice(0, limit).map((row, index) => ({ rank: index + 1, ...row }));
+  },
+});
+
 export const getWallet = internalQuery({
   args: { telegram_id: v.number() },
   handler: async (ctx, args) => {

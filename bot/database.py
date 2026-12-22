@@ -1384,6 +1384,53 @@ class Database:
             await db.commit()
             return True
 
+
+    async def list_financial_history(self, user_id: int, kind: str = "all", status: str = "all", currency: str = "all", limit: int = 8, offset: int = 0) -> list[dict[str, Any]]:
+        if kind not in {"all", "deposit", "payout"}: raise ValueError("Tipo no válido.")
+        if status not in {"all", "pending_review", "verified", "rejected", "approved", "paid", "cancelled"}: raise ValueError("Estado no válido.")
+        if currency not in {"all", "USD", "DOP", "CUP"}: raise ValueError("Moneda no válida.")
+        limit, offset = max(1, min(int(limit), 20)), max(0, int(offset))
+        async with self.connect() as db:
+            items: list[dict[str, Any]] = []
+            if kind in {"all", "deposit"}:
+                q = "SELECT * FROM deposit_requests WHERE user_id=?"; p: list[Any] = [user_id]
+                if status != "all": q += " AND status=?"; p.append(status)
+                if currency != "all": q += " AND currency=?"; p.append(currency)
+                rows = await (await db.execute(q, p)).fetchall()
+                items += [{**dict(r), "kind": "deposit", "event_at": r["created_at"]} for r in rows]
+            if kind in {"all", "payout"}:
+                q = "SELECT * FROM payout_requests WHERE user_id=?"; p = [user_id]
+                if status != "all": q += " AND status=?"; p.append(status)
+                if currency != "all": q += " AND currency=?"; p.append(currency)
+                rows = await (await db.execute(q, p)).fetchall()
+                items += [{**dict(r), "kind": "payout", "event_at": r["requested_at"]} for r in rows]
+            items.sort(key=lambda x: (str(x.get("event_at") or ""), int(x["id"]), x["kind"]), reverse=True)
+            return items[offset:offset + limit + 1]
+
+    async def get_financial_history_item(self, user_id: int, kind: str, request_id: int) -> dict[str, Any] | None:
+        if kind not in {"deposit", "payout"}: raise ValueError("Tipo no válido.")
+        table = "deposit_requests" if kind == "deposit" else "payout_requests"
+        async with self.connect() as db:
+            row = await (await db.execute(f"SELECT * FROM {table} WHERE id=? AND user_id=?", (request_id, user_id))).fetchone()
+            return ({**dict(row), "kind": kind} if row else None)
+
+    async def search_financial_history(self, query: str, limit: int = 10) -> list[dict[str, Any]]:
+        value = query.strip()
+        if not value or len(value) > 32: return []
+        async with self.connect() as db:
+            if value[:1].upper() in {"D", "R"} and value[1:].isascii() and value[1:].isdecimal():
+                kind = "deposit" if value[0].upper() == "D" else "payout"
+                table = "deposit_requests" if kind == "deposit" else "payout_requests"
+                rows = await (await db.execute(f"SELECT * FROM {table} WHERE id=? LIMIT 1", (int(value[1:]),))).fetchall()
+                return [{**dict(r), "kind": kind} for r in rows]
+            if not value.isascii() or not value.isdecimal() or not 1 <= int(value) <= 9_223_372_036_854_775_807: return []
+            user_id, limit = int(value), max(1, min(int(limit), 20))
+            deposits = await (await db.execute("SELECT * FROM deposit_requests WHERE user_id=? ORDER BY id DESC LIMIT ?", (user_id, limit))).fetchall()
+            payouts = await (await db.execute("SELECT * FROM payout_requests WHERE user_id=? ORDER BY id DESC LIMIT ?", (user_id, limit))).fetchall()
+            items = [{**dict(r), "kind": "deposit"} for r in deposits] + [{**dict(r), "kind": "payout"} for r in payouts]
+            items.sort(key=lambda x: (str(x.get("created_at") or x.get("requested_at") or ""), int(x["id"])), reverse=True)
+            return items[:limit]
+
     async def get_cash_balance(self, user_id: int, currency: str) -> dict[str, int]:
         if currency not in {"USD", "DOP", "CUP"}:
             raise ValueError("Moneda no válida.")

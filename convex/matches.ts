@@ -254,7 +254,7 @@ export const publishResult = internalMutation({
       right = robotB.name.trim().toLocaleLowerCase();
     } else {
       if (args.winner_robot_id !== undefined) return "invalid_winner";
-      const parts = match.title.split(/\\s+vs\\.?\\s+/i);
+      const parts = match.title.split(/\s+vs\.?\s+/i);
       if (parts.length !== 2) return "invalid_match_title";
       left = parts[0].trim().toLocaleLowerCase();
       right = parts[1].trim().toLocaleLowerCase();

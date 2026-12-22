@@ -119,7 +119,7 @@ integrity_check y foreign_key_check. Appwrite utiliza exclusivamente list_rows
 paginado. Ninguna fuente se modifica. Los informes contienen conteos y códigos
 de hallazgos, no datos de pago ni ciphertext.
 
-Los hallazgos iniciales cubren claves duplicadas, referencias huérfanas,
+Para Appwrite, el preflight normaliza IDs numéricos devueltos como texto y recupera claves de negocio desde el ID técnico de fila cuando la columna no viene en la respuesta. Esta normalización solo afecta el informe en memoria; no actualiza Appwrite. Las diferencias de conteos entre fuentes deben investigarse como posible divergencia de datos, no corregirse automáticamente.\n\nLos hallazgos iniciales cubren claves duplicadas, referencias huérfanas,
 valores monetarios fuera del entero seguro, monedas inválidas, cuentas
 duplicadas, claves de idempotencia y referencias de depósitos repetidas,
 conciliación de cash_accounts contra cash_ledger y correspondencia de estados

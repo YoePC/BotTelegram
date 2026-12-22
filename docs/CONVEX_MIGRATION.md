@@ -292,3 +292,17 @@ Esta entrega amplía el transporte y la protección de datos, pero no conecta to
 - Para nuevos flujos de retiro del backend Convex, usar `create_payout_request_from_destination`; no construir ni aceptar snapshots en texto claro desde handlers de Telegram.
 - La identidad del usuario debe proceder del contexto autenticado del bot, no de un `user_id` arbitrario enviado por el cliente Telegram. La ruta es exclusivamente para el servicio privado con `BOT_API_SECRET`.
 - Esta entrega no activa Convex ni modifica el backend SQLite/Appwrite actualmente utilizado.
+
+
+### Octava entrega: cifrado local y consultas de historial financiero
+
+El cliente Python ahora cifra localmente los datos de métodos de pago y destinos bancarios/Zelle antes de enviarlos a Convex. Para crear destinos se reciben campos estructurados, se validan y se genera un valor enmascarado; nunca se envían los datos bancarios en claro en el JSON HTTP. El método de pago también cifra `recipient_details` antes de llamar a la ruta administrativa. Se mantiene la clave Fernet únicamente en el servicio Python.
+
+Se añadieron consultas privadas:
+- `GET /bot/financial-history/list`: historial propio combinado de depósitos y retiros, con filtros de tipo, estado y moneda, paginación por offset y una fila adicional para detectar si hay más resultados.
+- `GET /bot/financial-history/get`: detalle de una solicitud únicamente si pertenece al usuario indicado.
+- `GET /bot/admin/financial-history/search`: búsqueda administrativa por identificador `D<id>`, `R<id>` o ID de usuario; exige administrador configurado.
+
+Las respuestas del historial omiten siempre `destination_snapshot`; los datos bancarios descifrados continúan reservados al flujo administrativo auditado de detalle de retiro. La ruta administrativa de búsqueda no devuelve datos secretos.
+
+Pruebas nuevas cubren cifrado previo al transporte, enmascaramiento Zelle, rechazo de cuenta bancaria inválida antes de hacer una petición, filtros y autorización por propietario en historial, y ausencia de snapshots cifrados en las respuestas. Esta entrega no activa ni conecta Convex al bot.

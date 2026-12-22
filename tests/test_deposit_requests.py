@@ -160,6 +160,14 @@ class DepositRequestTests(unittest.IsolatedAsyncioTestCase):
         await self.db.review_deposit_request(request_id, "verified", 9001)
         destination = await self.db.create_payout_destination(10101, "zelle", "USD", "Cliente", zelle_contact="cliente@example.com")
         payout_id = await self.db.create_payout_request(10101, destination, 20000)
+        admin_view = await self.db.get_payout_request_for_admin(payout_id, 9001)
+        self.assertEqual(admin_view["destination_snapshot"]["details"]["zelle_contact"], "cliente@example.com")
+        async with self.db.connect() as conn:
+            audit = await (await conn.execute(
+                "SELECT admin_id, action, target_id FROM audit_logs WHERE action = 'view_payout_request_destination'"
+            )).fetchone()
+        self.assertEqual(audit["admin_id"], 9001)
+        self.assertEqual(audit["target_id"], payout_id)
         self.assertEqual(await self.db.get_cash_balance(10101, "USD"), {"balance_minor":50000,"reserved_minor":20000,"available_minor":30000})
         self.assertTrue(await self.db.review_payout_request(payout_id, 9001, "approved"))
         self.assertFalse(await self.db.review_payout_request(payout_id, 9001, "approved"))

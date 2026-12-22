@@ -900,8 +900,14 @@ class AppwriteDatabase:
         if kind not in {"all", "deposit", "payout"}: raise ValueError("Tipo no válido.")
         if status not in {"all", "pending_review", "verified", "rejected", "approved", "paid", "cancelled"}: raise ValueError("Estado no válido.")
         if currency not in {"all", "USD", "DOP", "CUP"}: raise ValueError("Moneda no válida.")
-        deposits = [] if kind == "payout" else await self._query_rows("deposit_requests", {"user_id": user_id})
-        payouts = [] if kind == "deposit" else await self._query_rows("payout_requests", {"user_id": user_id})
+        deposits = [] if kind == "payout" else [
+            row for row in await self._query_rows("deposit_requests", {"user_id": user_id})
+            if int(row.get("user_id", -1)) == int(user_id)
+        ]
+        payouts = [] if kind == "deposit" else [
+            row for row in await self._query_rows("payout_requests", {"user_id": user_id})
+            if int(row.get("user_id", -1)) == int(user_id)
+        ]
         items = [{**r, "kind": "deposit", "event_at": r.get("created_at", "")} for r in deposits] + [{**r, "kind": "payout", "event_at": r.get("requested_at", "")} for r in payouts]
         if status != "all": items = [x for x in items if x.get("status") == status]
         if currency != "all": items = [x for x in items if x.get("currency") == currency]
@@ -929,8 +935,14 @@ class AppwriteDatabase:
             return [{**rows[0], "kind": kind}] if rows else []
         if not value.isascii() or not value.isdecimal() or not 1 <= int(value) <= 9_223_372_036_854_775_807: return []
         user_id = int(value)
-        deposits = await self._query_rows("deposit_requests", {"user_id": user_id})
-        payouts = await self._query_rows("payout_requests", {"user_id": user_id})
+        deposits = [
+            row for row in await self._query_rows("deposit_requests", {"user_id": user_id})
+            if int(row.get("user_id", -1)) == user_id
+        ]
+        payouts = [
+            row for row in await self._query_rows("payout_requests", {"user_id": user_id})
+            if int(row.get("user_id", -1)) == user_id
+        ]
         items = [{**r, "kind": "deposit"} for r in deposits] + [{**r, "kind": "payout"} for r in payouts]
         items.sort(key=lambda x: (str(x.get("created_at") or x.get("requested_at") or ""), int(x["id"])), reverse=True)
         return items[:max(1, min(int(limit), 20))]

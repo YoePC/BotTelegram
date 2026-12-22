@@ -427,6 +427,31 @@ class AppwriteDatabaseTests(unittest.TestCase):
         asyncio.run(run())
 
 
+    def test_payout_cannot_be_approved_without_reserved_funds(self):
+        async def run():
+            await self.db.register_user(708, "cash2", "Cash User")
+            method = await self.db.create_payment_method(
+                "Transfer", "transferencia", "USD", "Pay", "Owner", "account", 9001
+            )
+            deposit = await self.db.create_deposit_request(
+                708, method, "USD", 20000, "CASH-REF-2"
+            )
+            self.assertTrue(await self.db.review_deposit_request(deposit, "verified", 9001))
+            dest = await self.db.create_payout_destination(
+                708, "zelle", "USD", "Cash User", zelle_contact="cash2@example.com"
+            )
+            payout = await self.db.create_payout_request(708, dest, 10000)
+
+            account = self.store.tables["cash_accounts"]["1"]
+            account["reserved_minor"] = 0
+
+            self.assertFalse(await self.db.review_payout_request(payout, 9001, "approved"))
+            request = self.store.tables["payout_requests"][str(payout)]
+            self.assertEqual(request["status"], "pending_review")
+            self.assertEqual((await self.db.get_cash_balance(708, "USD"))["reserved_minor"], 0)
+
+        asyncio.run(run())
+
     def test_appwrite_cash_ledger_credits_verified_deposit_and_reserves_payout(self):
         async def run():
             await self.db.register_user(707, "cash", "Cash User")

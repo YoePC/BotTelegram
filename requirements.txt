@@ -4,3 +4,4 @@ python-dotenv>=1.1,<2.0
 appwrite==29.0.0
 tzdata>=2025.2,<2027.0
 cryptography>=44,<47
+convex>=0.8.1,<0.9

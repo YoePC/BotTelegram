@@ -1,0 +1,27 @@
+services:
+  - type: worker
+    name: gallofight-telegram-bots
+    runtime: python
+    region: virginia
+    plan: 0.5c-512mb
+    branch: convexMigration
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m bot.main
+    autoDeployTrigger: commit
+    envVars:
+      - key: STORAGE_BACKEND
+        value: convex
+      - key: CONVEX_SITE_URL
+        value: https://hidden-grouse-262.convex.site
+      - key: BOT_TOKEN
+        sync: false
+      - key: ADMIN_BOT_TOKEN
+        sync: false
+      - key: ADMIN_IDS
+        sync: false
+      - key: BOT_API_SECRET
+        sync: false
+      - key: BOT_ADMIN_IDS
+        sync: false
+      - key: PAYMENT_DATA_ENCRYPTION_KEY
+        sync: false

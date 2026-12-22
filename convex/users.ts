@@ -119,3 +119,60 @@ export const setBanned = internalMutation({
     return true;
   },
 });
+
+
+function publicUser(user: any) {
+  const { _id, _creationTime, ...fields } = user;
+  return fields;
+}
+
+export const listAdmin = internalQuery({
+  args: {
+    limit: v.optional(v.number()),
+    offset: v.optional(v.number()),
+    banned_only: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const limit = Math.max(1, Math.min(50, Math.floor(args.limit ?? 10)));
+    const offset = Math.max(0, Math.floor(args.offset ?? 0));
+    let rows = await ctx.db.query("users").collect();
+    if (args.banned_only !== undefined) {
+      rows = rows.filter((user) => Boolean(user.is_banned) === args.banned_only);
+    }
+    rows.sort((a, b) =>
+      (b.created_at ?? "").localeCompare(a.created_at ?? "") ||
+      b.telegram_id - a.telegram_id,
+    );
+    return rows.slice(offset, offset + limit).map(publicUser);
+  },
+});
+
+export const searchAdmin = internalQuery({
+  args: { term: v.string(), limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const needle = args.term.trim().toLocaleLowerCase();
+    if (!needle) return [];
+    const limit = Math.max(1, Math.min(25, Math.floor(args.limit ?? 10)));
+    const rows = (await ctx.db.query("users").collect()).filter((user) =>
+      String(user.telegram_id).includes(needle) ||
+      (user.display_name ?? "").toLocaleLowerCase().includes(needle) ||
+      (user.first_name ?? "").toLocaleLowerCase().includes(needle) ||
+      (user.username ?? "").toLocaleLowerCase().includes(needle),
+    );
+    rows.sort((a, b) =>
+      (b.created_at ?? "").localeCompare(a.created_at ?? "") ||
+      b.telegram_id - a.telegram_id,
+    );
+    return rows.slice(0, limit).map(publicUser);
+  },
+});
+
+export const countAdmin = internalQuery({
+  args: { banned_only: v.optional(v.boolean()) },
+  handler: async (ctx, args) => {
+    const rows = await ctx.db.query("users").collect();
+    return args.banned_only === undefined
+      ? rows.length
+      : rows.filter((user) => Boolean(user.is_banned) === args.banned_only).length;
+  },
+});

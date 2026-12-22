@@ -928,8 +928,11 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             await callback.answer("No hay una creación de Tope pendiente.", show_alert=True)
             return
         raw = callback.data.split(":", 1)[1]
-        competition_id = None if raw == "none" else parse_positive_callback_int(raw)
-        if raw != "none" and competition_id is None:
+        try:
+            competition_id = None if raw == "none" else int(raw)
+            if competition_id is not None and competition_id <= 0:
+                raise ValueError
+        except ValueError:
             await callback.answer("Competencia no válida.", show_alert=True)
             return
         draft["competition_id"] = competition_id
@@ -944,7 +947,9 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             return
         try:
             _, side, raw_id = callback.data.split(":")
-            robot_id = parse_positive_callback_int(raw_id)
+            robot_id = int(raw_id)
+            if side not in ("A", "B") or robot_id <= 0:
+                raise ValueError
         except (ValueError, AttributeError):
             robot_id = None
             side = ""

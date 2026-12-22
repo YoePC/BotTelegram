@@ -480,6 +480,28 @@ class AppwriteDatabaseTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_appwrite_deposit_credit_rolls_back_when_balance_exceeds_safe_integer(self):
+        async def run():
+            await self.db.register_user(810, "unsafe_cash", "Unsafe Cash")
+            method = await self.db.create_payment_method(
+                "Transfer", "transferencia", "USD", "Pay", "Owner", "account", 9001
+            )
+            request_id = await self.db.create_deposit_request(810, method, "USD", 1000, "UNSAFE-BALANCE")
+            self.store.tables["cash_accounts"]["1"] = {
+                "id": 1, "user_id": 810, "currency": "USD",
+                "balance_minor": 9_007_199_254_740_000, "reserved_minor": 0,
+            }
+            with self.assertRaisesRegex(RuntimeError, "saldo reservado inconsistente"):
+                await self.db.review_deposit_request(request_id, "verified", 9001)
+            self.assertEqual(
+                self.store.tables["deposit_requests"][str(request_id)]["status"],
+                "pending_review",
+            )
+            self.assertEqual(self.store.tables["cash_accounts"]["1"]["balance_minor"], 9_007_199_254_740_000)
+            self.assertEqual(self.store.tables["cash_ledger"], {})
+
+        asyncio.run(run())
+
     def test_appwrite_cash_ledger_credits_verified_deposit_and_reserves_payout(self):
         async def run():
             await self.db.register_user(707, "cash", "Cash User")

@@ -363,7 +363,7 @@ http.route({
       const result = await ctx.runMutation(internal.matches.setLive, {
         match_id: Number(body.match_id), admin_id: adminId,
       });
-      return result.status === "ok" ? json(result) : json(result, result.status === "not_found" ? 404 : 409);
+      return result.status === "ok" ? json(result) : json({ error: result.status, refunded: result.refunded }, result.status === "not_found" ? 404 : 409);
     } catch (error) {
       return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
     }

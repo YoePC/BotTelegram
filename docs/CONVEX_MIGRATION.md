@@ -306,3 +306,15 @@ Se añadieron consultas privadas:
 Las respuestas del historial omiten siempre `destination_snapshot`; los datos bancarios descifrados continúan reservados al flujo administrativo auditado de detalle de retiro. La ruta administrativa de búsqueda no devuelve datos secretos.
 
 Pruebas nuevas cubren cifrado previo al transporte, enmascaramiento Zelle, rechazo de cuenta bancaria inválida antes de hacer una petición, filtros y autorización por propietario en historial, y ausencia de snapshots cifrados en las respuestas. Esta entrega no activa ni conecta Convex al bot.
+
+
+### Séptima entrega: consultas administrativas de usuarios
+
+Se añadieron consultas internas para listar usuarios con paginación, filtrar bloqueados/activos, buscar por ID de Telegram, nombre público, nombre o username y contar usuarios. Las rutas HTTP correspondientes exigen tanto el secreto Bearer como un `admin_id` incluido en `BOT_ADMIN_IDS`. Las respuestas eliminan los metadatos internos de documentos Convex. Se añadieron pruebas de orden, paginación, filtros, búsqueda y conteos.
+
+Rutas:
+- `GET /bot/admin/users/list?admin_id=...&limit=10&offset=0&banned_only=true|false`
+- `GET /bot/admin/users/search?admin_id=...&term=...&limit=10`
+- `GET /bot/admin/users/count?admin_id=...&banned_only=true|false`
+
+El cliente HTTP Python expone `list_users(admin_id, ...)`, `search_users(admin_id, ...)` y `count_users(admin_id, ...)`. Estas operaciones son administrativas y no se deben llamar sin el ID de administrador configurado. Todavía no se habilita Convex como backend del bot.

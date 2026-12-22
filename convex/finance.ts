@@ -212,7 +212,8 @@ export const listPayoutRequests = internalQuery({
     if (a.status && !allowed.includes(a.status)) throw new Error("Estado no válido.");
     const rows = await ctx.db.query("payout_requests").collect();
     return rows.filter(x => !a.status || x.status === a.status).sort((x,y) => y.id-x.id)
-      .slice(0, Math.max(1, Math.min(100, Math.floor(a.limit ?? 50))));
+      .slice(0, Math.max(1, Math.min(100, Math.floor(a.limit ?? 50))))
+      .map(({ destination_snapshot, ...row }) => row);
   },
 });
 

@@ -318,3 +318,31 @@ Rutas:
 - `GET /bot/admin/users/count?admin_id=...&banned_only=true|false`
 
 El cliente HTTP Python expone `list_users(admin_id, ...)`, `search_users(admin_id, ...)` y `count_users(admin_id, ...)`. Estas operaciones son administrativas y no se deben llamar sin el ID de administrador configurado. Todavía no se habilita Convex como backend del bot.
+
+
+### Novena entrega: estadísticas individuales y resultados
+
+Se añadieron dos consultas de solo lectura para completar la consulta del historial de apuestas:
+
+- `GET /bot/bets/user/stats?user_id=...`: devuelve el total de apuestas, victorias, derrotas, reembolsos, apuestas abiertas, importe apostado por estado y porcentaje de victorias sobre apuestas liquidadas. Los estados cancelados no se cuentan.
+- `GET /bot/results/list?limit=10`: devuelve los resultados más recientes junto al título y juego del combate, con límite entre 1 y 100.
+
+El cliente Python incorpora `get_user_bet_stats(user_id)` y `list_results(limit=10)`. La consulta `list_user_bets` también omite apuestas canceladas para mantener la misma semántica que SQLite.
+
+Las estadísticas no estiman ganancias netas ni ROI: los movimientos de billetera incluyen bloqueos, premios, reembolsos y recargas, por lo que no se debe presentar una cifra de beneficio sin definir y verificar una fórmula equivalente en SQLite y Appwrite. Tampoco se fija todavía una clasificación global; primero debe acordarse su criterio de ordenamiento.
+
+Pruebas añadidas: agregación de estados, exclusión de canceladas, porcentaje de victorias, unión de resultados con título/juego y rutas del cliente Python.
+
+Validación local:
+
+```powershell
+git pull origin convexMigration
+npx convex dev
+npm run typecheck
+npm run test:convex
+python -m py_compile bot/convex_client.py tests/test_convex_client.py
+python -m unittest tests.test_convex_client -v
+python -m unittest discover -s tests -v
+```
+
+Esta entrega continúa siendo una capa de consultas del cliente HTTP. No conecta Convex al bot ni cambia `STORAGE_BACKEND`; SQLite y Appwrite permanecen como backends operativos.

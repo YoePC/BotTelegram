@@ -169,9 +169,38 @@ export const listUserBets = internalQuery({
     const bets = await ctx.db.query("bets").withIndex("by_user", q => q.eq("user_id", args.user_id)).collect();
     const matches = await ctx.db.query("matches").collect();
     const titles = new Map(matches.map(row => [row.id, row]));
-    return bets.filter(row => titles.has(row.match_id))
+    return bets.filter(row => titles.has(row.match_id) && !["cancelled", "canceled"].includes(row.status))
       .sort((a, b) => b.id - a.id).slice(0, limit)
       .map(row => ({ ...row, title: titles.get(row.match_id)!.title, match_status: titles.get(row.match_id)!.status }));
+  },
+});
+
+export const getUserBetStats = internalQuery({
+  args: { user_id: v.number() },
+  handler: async (ctx, args) => {
+    const rows = await ctx.db.query("bets")
+      .withIndex("by_user", q => q.eq("user_id", args.user_id)).collect();
+    const bets = rows.filter(row => !["cancelled", "canceled"].includes(row.status));
+    const wins = bets.filter(row => row.status === "won");
+    const losses = bets.filter(row => row.status === "lost");
+    const refunds = bets.filter(row => row.status === "refunded");
+    const open = bets.filter(row => ["waiting", "matched"].includes(row.status));
+    const sum = (items: typeof bets) => items.reduce((total, row) => total + row.amount, 0);
+    const settled = wins.length + losses.length;
+    return {
+      user_id: args.user_id,
+      total: bets.length,
+      wins: wins.length,
+      losses: losses.length,
+      refunds: refunds.length,
+      open: open.length,
+      settled,
+      won_stake: sum(wins),
+      lost_stake: sum(losses),
+      refunded_stake: sum(refunds),
+      open_stake: sum(open),
+      win_rate: settled === 0 ? 0 : Math.round((wins.length / settled) * 10000) / 100,
+    };
   },
 });
 

@@ -32,6 +32,11 @@ export const create = internalMutation({
     if ((args.robot_a_id === undefined) !== (args.robot_b_id === undefined)) {
       throw new Error("Debes indicar ambos robots participantes.");
     }
+    if (args.robot_a_id !== undefined &&
+        (!Number.isSafeInteger(args.robot_a_id) || args.robot_a_id <= 0 ||
+         !Number.isSafeInteger(args.robot_b_id) || args.robot_b_id! <= 0)) {
+      throw new Error("IDs de robots no válidos.");
+    }
     if (args.robot_a_id !== undefined && args.robot_a_id === args.robot_b_id) {
       throw new Error("Los dos participantes deben ser robots distintos.");
     }

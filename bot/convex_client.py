@@ -258,6 +258,43 @@ class ConvexHTTPClient:
     async def list_user_payout_destinations(self, user_id: int):
         return await self.request("GET", "/bot/payout-destinations/list", params={"user_id": user_id})
 
+    async def get_user_payout_destination(self, user_id: int, destination_id: int):
+        """Obtiene y descifra el destino propio solo dentro del servicio privado."""
+        row = await self.request("GET", "/bot/payout-destinations/get", params={
+            "user_id": user_id, "destination_id": destination_id,
+        })
+        if not isinstance(row, dict):
+            raise RuntimeError("Convex devolvió un destino de retiro no válido.")
+        protected = row.pop("encrypted_details", None)
+        if not isinstance(protected, str) or not protected:
+            raise RuntimeError("El destino de retiro no contiene datos cifrados.")
+        from bot.payment_security import decrypt_payment_details
+        try:
+            row["details"] = json.loads(decrypt_payment_details(protected))
+        except (json.JSONDecodeError, TypeError) as error:
+            raise RuntimeError("Los datos del destino de retiro no tienen un formato válido.") from error
+        return row
+
+    async def create_payout_request_from_destination(
+        self, user_id: int, destination_id: int, amount_minor: int,
+    ):
+        """Construye el snapshot desde un destino propio verificado y lo cifra localmente."""
+        destination = await self.get_user_payout_destination(user_id, destination_id)
+        snapshot = {
+            "destination_id": destination["id"],
+            "kind": destination["kind"],
+            "currency": destination["currency"],
+            "holder_name": destination["holder_name"],
+            "details": destination["details"],
+        }
+        from bot.payment_security import encrypt_payment_details
+        protected_snapshot = encrypt_payment_details(
+            json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))
+        )
+        return await self.create_payout_request(
+            user_id, destination_id, amount_minor, protected_snapshot,
+        )
+
     async def deactivate_payout_destination(self, user_id: int, destination_id: int):
         return await self.request("POST", "/bot/payout-destinations/deactivate", payload={
             "user_id": user_id, "destination_id": destination_id,

@@ -380,7 +380,7 @@ Se añadieron referencias opcionales en Convex para identificar a los participan
 - `matches.robot_a_id` y `matches.robot_b_id`: IDs heredados de los robots que ocupan los lados A y B.
 - `matches.winner_robot_id` y `results.winner_robot_id`: ID del ganador cuando el resultado es decisivo.
 
-Al crear un combate se deben indicar ambos participantes o ninguno. Los IDs deben existir, ser distintos y, si el combate pertenece a una competencia, ambos robots deben estar inscritos en ella. La creación sin IDs sigue permitida para los combates heredados y los casos que todavía no tengan participantes vinculados.
+Al crear un combate se deben indicar ambos participantes o ninguno. El lado A corresponde a `robot_a_id` y el lado B a `robot_b_id`; la consulta de combate para apuestas también devuelve esos IDs. Los IDs deben existir, ser distintos y, si el combate pertenece a una competencia, ambos robots deben estar inscritos en ella. La creación sin IDs sigue permitida para los combates heredados y los casos que todavía no tengan participantes vinculados.
 
 Al publicar un resultado de un combate con participantes identificados:
 - Un resultado decisivo exige `winner_robot_id` y solo acepta uno de los dos participantes.

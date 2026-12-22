@@ -138,10 +138,18 @@ export const setLive = internalMutation({
     const bets = await ctx.db.query("bets")
       .withIndex("by_match", q => q.eq("match_id", args.match_id)).collect();
     let refunded = 0;
+    const balances = new Map<number, { wallet: any; balance: number }>();
     for (const bet of bets.filter(row => row.status === "waiting")) {
-      const wallet = await ctx.db.query("wallets")
-        .withIndex("by_telegram_id", q => q.eq("telegram_id", bet.user_id)).unique();
-      if (wallet) await ctx.db.patch(wallet._id, { balance: wallet.balance + bet.amount });
+      let entry = balances.get(bet.user_id);
+      if (!entry) {
+        const wallet = await ctx.db.query("wallets")
+          .withIndex("by_telegram_id", q => q.eq("telegram_id", bet.user_id)).unique();
+        if (wallet) {
+          entry = { wallet, balance: wallet.balance };
+          balances.set(bet.user_id, entry);
+        }
+      }
+      if (entry) entry.balance += bet.amount;
       await ctx.db.insert("wallet_transactions", {
         id: await nextId(ctx, "wallet_transactions"), user_id: bet.user_id,
         amount: bet.amount, kind: "refund",
@@ -149,6 +157,9 @@ export const setLive = internalMutation({
       });
       await ctx.db.patch(bet._id, { status: "refunded", settled_at: now() });
       refunded++;
+    }
+    for (const entry of balances.values()) {
+      await ctx.db.patch(entry.wallet._id, { balance: entry.balance });
     }
     await ctx.db.patch(match._id, { status: "live" });
     await audit(ctx, args.admin_id, "start_match", args.match_id, "Apuestas cerradas");
@@ -177,15 +188,18 @@ export const publishResult = internalMutation({
     const active = allBets.filter(row => ["waiting", "matched"].includes(row.status));
     const byId = new Map(allBets.map(row => [row.id, row]));
     const wallets = new Map<number, any>();
+    const balances = new Map<number, number>();
     for (const bet of active) {
       if (!wallets.has(bet.user_id)) {
-        wallets.set(bet.user_id, await ctx.db.query("wallets")
-          .withIndex("by_telegram_id", q => q.eq("telegram_id", bet.user_id)).unique());
+        const wallet = await ctx.db.query("wallets")
+          .withIndex("by_telegram_id", q => q.eq("telegram_id", bet.user_id)).unique();
+        wallets.set(bet.user_id, wallet);
+        if (wallet) balances.set(bet.user_id, wallet.balance);
       }
     }
     const refund = async (bet: typeof active[number], reason: string) => {
       const wallet = wallets.get(bet.user_id);
-      if (wallet) await ctx.db.patch(wallet._id, { balance: wallet.balance + bet.amount });
+      if (wallet) balances.set(bet.user_id, (balances.get(bet.user_id) ?? 0) + bet.amount);
       await ctx.db.insert("wallet_transactions", {
         id: await nextId(ctx, "wallet_transactions"), user_id: bet.user_id,
         amount: bet.amount, kind: "refund", details: reason, created_at: now(),
@@ -212,7 +226,7 @@ export const publishResult = internalMutation({
         const commission = bet.amount * 2 - payout;
         const wallet = wallets.get(winnerBet.user_id);
         if (!wallet) throw new Error("No se encontró la billetera virtual del ganador.");
-        await ctx.db.patch(wallet._id, { balance: wallet.balance + payout });
+        balances.set(winnerBet.user_id, (balances.get(winnerBet.user_id) ?? 0) + payout);
         await ctx.db.insert("wallet_transactions", {
           id: await nextId(ctx, "wallet_transactions"), user_id: winnerBet.user_id,
           amount: payout, kind: "bet_prize",
@@ -236,7 +250,14 @@ export const publishResult = internalMutation({
     }
 
     for (const [userId, wallet] of wallets) {
-      if (wallet && wallet.balance === 0 && !wallet.depleted_at) {
+      if (wallet) {
+        const balance = balances.get(userId) ?? wallet.balance;
+        await ctx.db.patch(wallet._id, {
+          balance,
+          ...(balance === 0 && !wallet.depleted_at ? { depleted_at: now() } : {}),
+        });
+      }
+      if (wallet && (balances.get(userId) ?? wallet.balance) === 0 && !wallet.depleted_at) {
         const remaining = await ctx.db.query("bets")
           .withIndex("by_user", q => q.eq("user_id", userId)).collect();
         if (!remaining.some(row => ["waiting", "matched"].includes(row.status))) {

@@ -110,7 +110,7 @@ class AppwriteDatabase:
                 yield tx
 
     async def initialize(self) -> None:
-        # Comprueba las 12 tablas en paralelo: una llamada lenta no bloquea
+        # Comprueba todas las tablas en paralelo: una llamada lenta no bloquea
         # innecesariamente las comprobaciones de las demás.
         await asyncio.gather(*(
             self.store.list_rows(table, limit=1) for table in TABLES
@@ -935,7 +935,7 @@ class AppwriteDatabase:
             if not accounts: return False
             account=accounts[0]; amount=int(req["amount_minor"])
             if action=="approved":
-                if req["status"]!="pending_review": return False
+                if req["status"]!="pending_review" or int(account.get("reserved_minor", 0)) < amount: return False
                 await self._update("payout_requests",req,{"status":"approved","reviewed_by":admin_id,"reviewed_at":_now(),"review_note":note.strip()[:1000]},tx)
             elif action=="rejected":
                 if req["status"] not in {"pending_review","approved"} or int(account["reserved_minor"])<amount: return False

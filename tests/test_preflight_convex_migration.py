@@ -1,0 +1,81 @@
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.preflight_convex_migration import TABLES, read_sqlite, validate_data
+
+
+class ConvexPreflightTests(unittest.TestCase):
+    def empty_data(self):
+        return {table: [] for table in TABLES}
+
+    def test_clean_empty_snapshot_passes_without_sensitive_output(self):
+        report = validate_data(self.empty_data())
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(report["total_rows"], 0)
+        self.assertTrue(report["read_only"])
+        self.assertNotIn("details", str(report))
+        self.assertNotIn("secret", str(report).lower())
+
+    def test_detects_orphan_robot_owner(self):
+        data = self.empty_data()
+        data["robots"] = [{
+            "id": 1, "name": "Robot", "owner_telegram_id": 404,
+        }]
+        report = validate_data(data)
+        self.assertEqual(report["status"], "FAIL")
+        self.assertIn("orphan_reference", {issue["code"] for issue in report["issues"]})
+
+    def test_detects_duplicate_cash_account_and_ledger_mismatch(self):
+        data = self.empty_data()
+        data["users"] = [{"telegram_id": 10}]
+        data["cash_accounts"] = [
+            {"id": 1, "user_id": 10, "currency": "USD", "balance_minor": 1000, "reserved_minor": 0},
+            {"id": 2, "user_id": 10, "currency": "USD", "balance_minor": 1000, "reserved_minor": 0},
+        ]
+        report = validate_data(data)
+        codes = {issue["code"] for issue in report["issues"]}
+        self.assertIn("duplicate_unique_key", codes)
+        self.assertIn("cash_ledger_mismatch", codes)
+
+    def test_detects_verified_deposit_without_exactly_one_credit(self):
+        data = self.empty_data()
+        data["users"] = [{"telegram_id": 10}]
+        data["payment_methods"] = [{"id": 2}]
+        data["deposit_requests"] = [{
+            "id": 3, "user_id": 10, "payment_method_id": 2,
+            "currency": "USD", "amount_minor": 500, "status": "verified",
+        }]
+        report = validate_data(data)
+        self.assertIn("deposit_credit_count_mismatch", {i["code"] for i in report["issues"]})
+
+    def test_sqlite_reader_opens_database_query_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "source.db"
+            connection = sqlite3.connect(path)
+            for table in TABLES:
+                connection.execute(f'CREATE TABLE "{table}" (id INTEGER)')
+            connection.commit()
+            connection.close()
+
+            source, data = read_sqlite(path)
+            try:
+                self.assertEqual(sum(map(len, data.values())), 0)
+                with self.assertRaises(sqlite3.OperationalError):
+                    source.execute('CREATE TABLE should_not_exist (id INTEGER)')
+            finally:
+                source.close()
+
+            check = sqlite3.connect(path)
+            try:
+                exists = check.execute(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='should_not_exist'"
+                ).fetchone()[0]
+                self.assertEqual(exists, 0)
+            finally:
+                check.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

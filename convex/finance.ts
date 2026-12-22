@@ -267,6 +267,8 @@ export const getCashBalance = internalQuery({
     if (rows.length > 1) throw new Error("Cuentas monetarias duplicadas.");
     const row = rows[0];
     const balance = row?.balance_minor ?? 0, reserved = row?.reserved_minor ?? 0;
+    if (!Number.isSafeInteger(balance) || !Number.isSafeInteger(reserved) ||
+      balance < 0 || reserved < 0 || reserved > balance) throw new Error("Saldo monetario inconsistente.");
     return { balance_minor: balance, reserved_minor: reserved, available_minor: balance - reserved };
   },
 });
@@ -274,13 +276,16 @@ export const getCashBalance = internalQuery({
 export const createPayoutRequest = internalMutation({
   args: { user_id: v.number(), destination_id: v.number(), amount_minor: v.number(), encrypted_snapshot: v.string() },
   handler: async (ctx, a) => {
-    if (!validAmount(a.amount_minor) || !a.encrypted_snapshot || a.encrypted_snapshot.length > 12000) throw new Error("Importe o comprobante cifrado no válido.");
+    if (!validId(a.user_id) || !validAmount(a.amount_minor) || !a.encrypted_snapshot || a.encrypted_snapshot.length > 12000) throw new Error("Importe o comprobante cifrado no válido.");
     const dest = await ctx.db.query("payout_destinations").withIndex("by_legacy_id", q => q.eq("id", a.destination_id)).unique();
     if (!dest || dest.user_id !== a.user_id || !dest.is_active) throw new Error("Destino no disponible.");
     const accounts = await ctx.db.query("cash_accounts").withIndex("by_user_currency", q => q.eq("user_id", a.user_id).eq("currency", dest.currency)).collect();
     if (accounts.length !== 1) throw new Error("No existe una cuenta monetaria única.");
     const account = accounts[0];
-    if (account.balance_minor < 0 || account.reserved_minor < 0 || account.reserved_minor > account.balance_minor) throw new Error("Saldo monetario inconsistente.");
+    const nextReserved = account.reserved_minor + a.amount_minor;
+    if (!Number.isSafeInteger(account.balance_minor) || !Number.isSafeInteger(account.reserved_minor) ||
+      account.balance_minor < 0 || account.reserved_minor < 0 || account.reserved_minor > account.balance_minor ||
+      !Number.isSafeInteger(nextReserved)) throw new Error("Saldo monetario inconsistente.");
     if (account.balance_minor - account.reserved_minor < a.amount_minor) throw new Error("Saldo disponible insuficiente.");
     const id = await nextId(ctx, "payout_requests");
     await ctx.db.insert("payout_requests", { id, user_id: a.user_id, destination_id: a.destination_id,
@@ -334,7 +339,9 @@ export const reviewPayoutRequest = internalMutation({
     const accounts = await ctx.db.query("cash_accounts").withIndex("by_user_currency", q => q.eq("user_id", req.user_id).eq("currency", req.currency)).collect();
     if (accounts.length !== 1) return false;
     const account = accounts[0], amount = req.amount_minor;
-    if (!validAmount(amount) || account.balance_minor < 0 || account.reserved_minor < amount || account.reserved_minor > account.balance_minor) return false;
+    if (!validAmount(amount) || !Number.isSafeInteger(account.balance_minor) ||
+      !Number.isSafeInteger(account.reserved_minor) || account.balance_minor < 0 ||
+      account.reserved_minor < amount || account.reserved_minor > account.balance_minor) return false;
     if (a.action === "approved") {
       if (req.status !== "pending_review") return false;
       await ctx.db.patch(req._id, { status: "approved", reviewed_by: a.admin_id, reviewed_at: now(), review_note: (a.note ?? "").trim().slice(0,1000) });

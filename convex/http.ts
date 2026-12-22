@@ -218,6 +218,27 @@ http.route({
 });
 
 http.route({
+  path: "/bot/admin/competitions/status",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const body = await readJson(request);
+      const adminId = Number(body.admin_id);
+      if (!configuredAdmin(adminId)) return json({ error: "forbidden" }, 403);
+      const updated = await ctx.runMutation(internal.competitions.setStatus, {
+        competition_id: Number(body.competition_id),
+        status: String(body.status ?? ""),
+        admin_id: adminId,
+      });
+      return updated ? json({ updated: true }) : json({ error: "not_found" }, 404);
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
   path: "/bot/competitions/register-robot",
   method: "POST",
   handler: httpAction(async (ctx, request) => {

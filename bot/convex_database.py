@@ -52,6 +52,17 @@ class ConvexDatabase(ConvexHTTPClient):
 
     async def set_user_banned(self, telegram_id: int, banned: bool):
         try:
+            result = await self.request("POST", "/bot/admin/users/ban", payload={
+                "telegram_id": telegram_id, "banned": banned, "admin_id": self._admin(),
+            })
+            return bool(result.get("updated"))
+        except ConvexAPIError as error:
+            if error.status == 404:
+                return False
+            raise
+
+    async def set_user_banned(self, telegram_id: int, banned: bool):
+        try:
             result = await super().set_user_banned(telegram_id, banned, self._admin())
             return bool(result.get("updated"))
         except ConvexAPIError as error:
@@ -176,7 +187,9 @@ class ConvexDatabase(ConvexHTTPClient):
         return "invalid_response", 0
 
     async def get_admin_commissions(self):
-        return await super().get_admin_commissions(self._admin())
+        return await self.request("GET", "/bot/admin/bets/commissions", params={
+            "admin_id": self._admin(),
+        })
 
     async def create_payment_method(self, **kwargs):
         result = await super().create_payment_method(**kwargs)
@@ -251,17 +264,7 @@ class ConvexDatabase(ConvexHTTPClient):
         return await super().search_financial_history(query, limit, admin_id=self._admin())
 
     async def list_payout_destinations_for_admin(self, limit: int = 50):
-        rows = await super().list_payout_destinations_for_admin(limit, admin_id=self._admin())
-        from bot.payment_security import decrypt_payment_details
-        output = []
-        for row in rows:
-            item = dict(row)
-            protected = item.pop("encrypted_details", None)
-            if not isinstance(protected, str) or not protected:
-                raise RuntimeError("Un destino administrativo no contiene datos cifrados.")
-            item["details"] = json.loads(decrypt_payment_details(protected))
-            output.append(item)
-        return output
+        return await super().list_payout_destinations_for_admin(limit, admin_id=self._admin())
 
     async def get_payout_destination_for_admin(self, destination_id: int):
         try:
@@ -272,14 +275,7 @@ class ConvexDatabase(ConvexHTTPClient):
             if error.status == 404:
                 return None
             raise
-        if not isinstance(row, dict):
-            return None
-        protected = row.pop("encrypted_details", None)
-        if not isinstance(protected, str) or not protected:
-            raise RuntimeError("El destino administrativo no contiene datos cifrados.")
-        from bot.payment_security import decrypt_payment_details
-        row["details"] = json.loads(decrypt_payment_details(protected))
-        return row
+        return row if isinstance(row, dict) else None
 
     async def audit_payout_destination_access(self, admin_id: int, destination_id: int):
         return await super().audit_payout_destination_access(admin_id, destination_id)

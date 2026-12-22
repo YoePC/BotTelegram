@@ -91,10 +91,13 @@ async function buildRobotLeaderboard(ctx: any, competitionId?: number, limit = 1
         const registered = new Set(registrations.map((row: any) => row.robot_id));
         return (await ctx.db.query("robots").collect()).filter((robot: any) => registered.has(robot.id));
       })();
-  const byId = new Map(robots.map((robot: any) => [robot.id, {
+  const byId = new Map<number, {
+    robot_id: number; name: string; owner_telegram_id: number;
+    wins: number; losses: number; played: number; win_rate: number;
+  }>(robots.map((robot: any) => [robot.id, {
     robot_id: robot.id, name: robot.name, owner_telegram_id: robot.owner_telegram_id,
     wins: 0, losses: 0, played: 0, win_rate: 0,
-  }]));
+  }] as const));
   const matches = competitionId === undefined
     ? await ctx.db.query("matches").collect()
     : await ctx.db.query("matches").withIndex("by_competition", (q: any) =>

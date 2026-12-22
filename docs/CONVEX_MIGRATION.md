@@ -388,7 +388,7 @@ Al publicar un resultado de un combate con participantes identificados:
 - Empate o cancelación no asignan ganador y reembolsan las apuestas según el flujo existente.
 - La liquidación de apuestas determina el lado ganador mediante los IDs A/B, no por el texto del título.
 
-Para los combates antiguos sin IDs se conserva el mecanismo anterior basado en el título y el texto del ganador. No se intentan relacionar robots con resultados antiguos por coincidencia de nombres. Por tanto, esos combates históricos no se incluyen en el ranking de robots; tampoco se cuentan combates programados, pendientes, empates, cancelaciones ni resultados sin ganador inequívoco.
+Para los combates antiguos sin IDs se conserva el mecanismo anterior basado en el título y el texto del ganador. No se intentan relacionar robots con resultados antiguos por coincidencia de nombres. Las consultas de ranking compatibles con la interfaz SQLite/Appwrite mantienen el cálculo histórico por título y nombre exacto cuando los IDs no existen; no escriben ni infieren IDs para esos registros. Tampoco se cuentan combates programados, pendientes, empates, cancelaciones ni resultados sin ganador inequívoco.
 
 Nuevas consultas privadas:
 - `GET /bot/leaderboards/robots?limit=10`: ranking general; incluye robots con cero combates.
@@ -423,3 +423,33 @@ No activar Convex como backend ni ejecutar una migración de datos como parte de
 - El script idempotente `python -m scripts.setup_appwrite` ahora agrega `robot_a_id` y `robot_b_id` como columnas BigInt opcionales en `matches`, y `winner_robot_id` como columna BigInt opcional en `results`. Ejecutarlo si Appwrite es el backend seleccionado; conserva tablas/columnas existentes y no migra datos.
 - Las operaciones de Appwrite sin IDs siguen omitiendo esos atributos para mantener compatibilidad con esquemas antiguos.
 - Esta entrega no activa Convex como backend ni migra datos.
+## Decimotercera entrega: adaptador Convex y compatibilidad de almacenamiento
+
+Se completó una capa `bot/convex_database.py` que implementa los métodos públicos usados por `Database` y `AppwriteDatabase`, reutilizando el transporte privado de `ConvexHTTPClient`.
+
+Cobertura de la interfaz:
+- Usuarios: registro, consulta, alias, bloqueo, listados, búsqueda y conteo administrativo.
+- Robots: creación, listados, perfil, historial y ranking global.
+- Competencias: creación, consulta, inscripción, participantes, clasificación y cambios de estado.
+- Combates: creación con IDs A/B, consulta, streams, inicio, publicación de resultados y resultados históricos.
+- Apuestas y cartera virtual: operaciones existentes del cliente Convex, con normalización de retornos para la interfaz del bot.
+- Finanzas: métodos de pago, depósitos, destinos de retiro, saldos, historial, solicitudes y revisión administrativa.
+- Consultas de destinos administrativos: el ciphertext viaja únicamente por la conexión privada del bot; el descifrado permanece en Python. La consulta de detalles y su auditoría siguen siendo operaciones separadas, como en los handlers actuales.
+
+Se añadieron rutas privadas para perfil de robot, ranking global, comisiones y consulta/auditoría administrativa de destinos. Las clasificaciones conservan compatibilidad con combates históricos por título y nombre cuando no existen IDs; no se generan IDs retrospectivamente.
+
+**Compatibilidad de despliegue:** `bot/main.py` no se modifica y no selecciona `ConvexDatabase`. `initialize()` del adaptador es intencionalmente una operación vacía: no migra datos, no crea ni altera tablas y no conmuta el backend. No configurar `STORAGE_BACKEND=convex` todavía.
+
+Validación local:
+
+```powershell
+git pull origin convexMigration
+npx convex dev
+npm run typecheck
+npm run test:convex
+python -m py_compile bot/convex_client.py bot/convex_database.py tests/test_convex_client.py tests/test_convex_database.py
+python -m unittest tests.test_convex_client tests.test_convex_database -v
+python -m unittest discover -s tests -v
+```
+
+La compatibilidad está implementada y cubierta por pruebas unitarias nuevas; debe considerarse validada solo después de ejecutar estos comandos en el entorno local y revisar sus resultados.

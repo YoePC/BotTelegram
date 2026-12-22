@@ -28,6 +28,26 @@ TABLES = (
     "payout_destinations", "cash_accounts", "cash_ledger", "payout_requests",
 )
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
+BUSINESS_FIELDS = {
+    "users": {"telegram_id", "username", "first_name", "display_name", "is_banned", "created_at"},
+    "matches": {"id", "title", "game", "scheduled_at", "status", "created_by", "created_at", "competition_id"},
+    "streams": {"id", "match_id", "platform", "url", "created_by", "created_at"},
+    "results": {"id", "match_id", "winner", "details", "published_by", "created_at"},
+    "audit_logs": {"id", "admin_id", "action", "target_id", "details", "created_at"},
+    "competitions": {"id", "name", "description", "starts_at", "ends_at", "status", "created_by", "created_at"},
+    "robots": {"id", "name", "description", "owner_telegram_id", "created_at"},
+    "competition_robots": {"competition_id", "robot_id", "registered_at"},
+    "wallets": {"telegram_id", "balance", "depleted_at", "created_at"},
+    "bets": {"id", "match_id", "user_id", "robot_side", "amount", "status", "opponent_bet_id", "created_at", "settled_at"},
+    "wallet_transactions": {"id", "user_id", "amount", "kind", "details", "created_at"},
+    "bet_commissions": {"id", "match_id", "bet_id", "amount", "created_at"},
+    "payment_methods": {"id", "name", "kind", "currency", "instructions", "recipient_label", "recipient_details", "is_active", "created_by", "created_at"},
+    "deposit_requests": {"id", "user_id", "payment_method_id", "currency", "amount_minor", "reference", "proof_file_id", "status", "reviewed_by", "review_note", "created_at", "reviewed_at"},
+    "payout_destinations": {"id", "user_id", "kind", "currency", "holder_name", "details", "is_active", "created_at", "updated_at"},
+    "cash_accounts": {"id", "user_id", "currency", "balance_minor", "reserved_minor", "updated_at"},
+    "cash_ledger": {"id", "user_id", "currency", "amount_minor", "kind", "reference_type", "reference_id", "idempotency_key", "created_at"},
+    "payout_requests": {"id", "user_id", "destination_id", "currency", "amount_minor", "destination_snapshot", "status", "requested_at", "reviewed_by", "reviewed_at", "review_note", "paid_by", "paid_at", "payment_reference"},
+}
 CURRENCIES = {"USD", "DOP", "CUP"}
 PK_FIELDS = {
     "users": "telegram_id", "wallets": "telegram_id",
@@ -316,9 +336,9 @@ def compare_snapshots(sqlite_data, appwrite_data, sample_limit: int = 10) -> dic
                     duplicates += 1
                     continue
                 indexed[encoded_key] = {
-                    field: _canonical_value(table, field, value)
-                    for field, value in row.items()
-                    if field != "_row_id" and not (table in {"users", "wallets"} and field == "id") and value is not None
+                    field: _canonical_value(table, field, row.get(field))
+                    for field in BUSINESS_FIELDS[table]
+                    if row.get(field) is not None
                 }
             return indexed, duplicates
 

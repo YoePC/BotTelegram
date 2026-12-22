@@ -113,8 +113,11 @@ export const reviewDepositRequest = internalMutation({
         if (accounts.length > 1) throw new Error("Cuentas monetarias duplicadas.");
         if (accounts.length) {
           const account = accounts[0];
-          if (account.balance_minor < 0 || account.reserved_minor < 0 || account.reserved_minor > account.balance_minor) throw new Error("Saldo monetario inconsistente.");
-          await ctx.db.patch(account._id, { balance_minor: account.balance_minor + req.amount_minor, updated_at: now() });
+          const nextBalance = account.balance_minor + req.amount_minor;
+          if (!Number.isSafeInteger(account.balance_minor) || !Number.isSafeInteger(account.reserved_minor) ||
+            account.balance_minor < 0 || account.reserved_minor < 0 || account.reserved_minor > account.balance_minor ||
+            !Number.isSafeInteger(nextBalance)) throw new Error("Saldo monetario inconsistente.");
+          await ctx.db.patch(account._id, { balance_minor: nextBalance, updated_at: now() });
         } else {
           await ctx.db.insert("cash_accounts", { id: await nextId(ctx, "cash_accounts"), user_id: req.user_id,
             currency: req.currency, balance_minor: req.amount_minor, reserved_minor: 0, updated_at: now() });

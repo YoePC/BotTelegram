@@ -105,7 +105,15 @@ class ConvexDatabase(ConvexHTTPClient):
             if error.status == 404:
                 return []
             raise
-        return [{**row, "points": int(row.get("wins", 0)) * 3} for row in (rows or [])]
+        standings = [{
+            "robot_id": row["robot_id"], "name": row["name"],
+            "played": int(row.get("played", 0)), "wins": int(row.get("wins", 0)),
+            "losses": int(row.get("losses", 0)),
+            "points": int(row.get("wins", 0)) * 3,
+        } for row in (rows or [])]
+        return sorted(standings, key=lambda row: (
+            -row["points"], -row["wins"], -row["played"], row["name"].casefold(),
+        ))
 
     async def set_competition_status(self, competition_id: int, status: str, admin_id: int):
         try:

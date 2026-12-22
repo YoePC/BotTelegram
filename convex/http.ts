@@ -826,4 +826,62 @@ http.route({
   }),
 });
 
+
+http.route({
+  path: "/bot/admin/users/list",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    const p = new URL(request.url).searchParams;
+    if (!configuredAdmin(Number(p.get("admin_id")))) return json({ error: "forbidden" }, 403);
+    try {
+      const bannedRaw = p.get("banned_only");
+      const rows = await ctx.runQuery(internal.users.listAdmin, {
+        limit: p.has("limit") ? Number(p.get("limit")) : undefined,
+        offset: p.has("offset") ? Number(p.get("offset")) : undefined,
+        banned_only: bannedRaw === null ? undefined : bannedRaw === "true",
+      });
+      return json(rows);
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/admin/users/search",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    const p = new URL(request.url).searchParams;
+    if (!configuredAdmin(Number(p.get("admin_id")))) return json({ error: "forbidden" }, 403);
+    try {
+      return json(await ctx.runQuery(internal.users.searchAdmin, {
+        term: String(p.get("term") ?? ""),
+        limit: p.has("limit") ? Number(p.get("limit")) : undefined,
+      }));
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/admin/users/count",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    const p = new URL(request.url).searchParams;
+    if (!configuredAdmin(Number(p.get("admin_id")))) return json({ error: "forbidden" }, 403);
+    try {
+      const bannedRaw = p.get("banned_only");
+      return json({ count: await ctx.runQuery(internal.users.countAdmin, {
+        banned_only: bannedRaw === null ? undefined : bannedRaw === "true",
+      }) });
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
 export default http;

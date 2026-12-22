@@ -199,3 +199,86 @@ class ConvexHTTPClient:
         return await self.request("GET", "/bot/bets/user", params={
             "user_id": user_id, "limit": limit,
         })
+
+    
+    async def list_payment_methods(self, active_only: bool = False):
+        return await self.request("GET", "/bot/payment-methods/list", params={"active_only": active_only})
+
+    async def create_payment_method(self, *, name: str, kind: str, currency: str,
+                                    instructions: str, recipient_label: str,
+                                    recipient_details_encrypted: str, admin_id: int):
+        return await self.request("POST", "/bot/admin/payment-methods/create", payload={
+            "name": name, "kind": kind, "currency": currency, "instructions": instructions,
+            "recipient_label": recipient_label,
+            "recipient_details_encrypted": recipient_details_encrypted, "admin_id": admin_id,
+        })
+
+    async def set_payment_method_active(self, method_id: int, active: bool, admin_id: int):
+        return await self.request("POST", "/bot/admin/payment-methods/toggle", payload={
+            "method_id": method_id, "active": active, "admin_id": admin_id,
+        })
+
+    async def create_deposit_request(self, user_id: int, payment_method_id: int,
+                                     currency: str, amount_minor: int, reference: str):
+        return await self.request("POST", "/bot/deposits/create", payload={
+            "user_id": user_id, "payment_method_id": payment_method_id,
+            "currency": currency, "amount_minor": amount_minor, "reference": reference,
+        })
+
+    async def list_deposit_requests(self, status: str | None = None, limit: int = 30,
+                                    admin_id: int | None = None):
+        return await self.request("GET", "/bot/admin/deposits/list", params={
+            "status": status, "limit": limit, "admin_id": admin_id,
+        })
+
+    async def review_deposit_request(self, request_id: int, status: str, admin_id: int,
+                                     note: str = ""):
+        return await self.request("POST", "/bot/admin/deposits/review", payload={
+            "request_id": request_id, "status": status, "admin_id": admin_id, "note": note,
+        })
+
+    async def create_payout_destination(self, user_id: int, kind: str, currency: str,
+                                        holder_name: str, encrypted_details: str,
+                                        masked_details: str):
+        return await self.request("POST", "/bot/payout-destinations/create", payload={
+            "user_id": user_id, "kind": kind, "currency": currency, "holder_name": holder_name,
+            "encrypted_details": encrypted_details, "masked_details": masked_details,
+        })
+
+    async def list_user_payout_destinations(self, user_id: int):
+        return await self.request("GET", "/bot/payout-destinations/list", params={"user_id": user_id})
+
+    async def deactivate_payout_destination(self, user_id: int, destination_id: int):
+        return await self.request("POST", "/bot/payout-destinations/deactivate", payload={
+            "user_id": user_id, "destination_id": destination_id,
+        })
+
+    async def get_cash_balance(self, user_id: int, currency: str):
+        return await self.request("GET", "/bot/cash/balance", params={
+            "user_id": user_id, "currency": currency,
+        })
+
+    async def create_payout_request(self, user_id: int, destination_id: int,
+                                    amount_minor: int, encrypted_snapshot: str):
+        return await self.request("POST", "/bot/payouts/create", payload={
+            "user_id": user_id, "destination_id": destination_id,
+            "amount_minor": amount_minor, "encrypted_snapshot": encrypted_snapshot,
+        })
+
+    async def list_payout_requests(self, status: str | None = None, limit: int = 50,
+                                   admin_id: int | None = None):
+        return await self.request("GET", "/bot/admin/payouts/list", params={
+            "status": status, "limit": limit, "admin_id": admin_id,
+        })
+
+    async def get_payout_request_for_admin(self, request_id: int, admin_id: int):
+        return await self.request("GET", "/bot/admin/payouts/get", params={
+            "request_id": request_id, "admin_id": admin_id,
+        })
+
+    async def review_payout_request(self, request_id: int, admin_id: int, action: str,
+                                    note: str = "", payment_reference: str = ""):
+        return await self.request("POST", "/bot/admin/payouts/review", payload={
+            "request_id": request_id, "admin_id": admin_id, "action": action,
+            "note": note, "payment_reference": payment_reference,
+        })

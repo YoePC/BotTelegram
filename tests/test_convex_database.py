@@ -69,6 +69,12 @@ class ConvexDatabaseCompatibilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(db.calls[1][1], "/bot/admin/matches/result")
         self.assertEqual(db.calls[2][1], "/bot/admin/matches/streams/add")
 
+    async def test_admin_robot_list_uses_configured_admin_and_no_owner_filter(self):
+        db = FakeConvexDatabase()
+        self.assertEqual(await db.list_robots(), [])
+        self.assertEqual(db.calls[0][1], "/bot/admin/robots/list")
+        self.assertEqual(db.calls[0][3], {"admin_id": 9001})
+
     async def test_robot_profile_and_global_ranking_routes(self):
         db = FakeConvexDatabase()
         self.assertEqual((await db.get_robot_profile(8))["robot"]["id"], 8)

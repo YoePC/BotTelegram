@@ -67,12 +67,7 @@ class ConvexHTTPClientTests(unittest.IsolatedAsyncioTestCase):
             client.calls.append((method, path, payload, params))
             return {"id": 8, "name": "Zelle", "recipient_details": encrypted}
         client.request = fake_request
-        import json
-        snapshot = json.dumps({
-            "kind": "zelle",
-            "details": json.dumps({"email": "a@example.com"}),
-        })
-        with patch("bot.payment_security.decrypt_payment_details", return_value=snapshot) as decrypt:
+        with patch("bot.payment_security.decrypt_payment_details", return_value="correo@example.com") as decrypt:
             row = await client.get_payment_method(8)
         self.assertEqual(client.calls[0], ("GET", "/bot/payment-methods/get", None, {"method_id": 8}))
         decrypt.assert_called_once_with(encrypted)
@@ -84,7 +79,12 @@ class ConvexHTTPClientTests(unittest.IsolatedAsyncioTestCase):
             client.calls.append((method, path, payload, params))
             return {"id": 12, "destination_snapshot": "enc:v1:opaque-snapshot"}
         client.request = fake_request
-        with patch("bot.payment_security.decrypt_payment_details", return_value='{"kind":"zelle","details":"{\"email\":\"a@example.com\"}"}') as decrypt:
+        import json
+        snapshot = json.dumps({
+            "kind": "zelle",
+            "details": json.dumps({"email": "a@example.com"}),
+        })
+        with patch("bot.payment_security.decrypt_payment_details", return_value=snapshot) as decrypt:
             row = await client.get_payout_request_for_admin(12, 9001)
         self.assertEqual(client.calls[0], ("GET", "/bot/admin/payouts/get", None, {
             "request_id": 12, "admin_id": 9001,

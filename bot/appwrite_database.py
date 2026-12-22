@@ -443,6 +443,10 @@ class AppwriteDatabase:
         if (robot_a_id is None) != (robot_b_id is None) or (robot_a_id is not None and robot_a_id == robot_b_id):
             return "invalid_participants"
         async with self._transaction() as tx:
+            if competition_id is not None:
+                comp = await self._one("competitions", "id", competition_id, tx)
+                if not comp: return "competition_not_found"
+                if comp.get("status") not in ("registration", "active"): return "competition_inactive"
             if robot_a_id is not None:
                 robot_a = await self._one("robots", "id", robot_a_id, tx)
                 robot_b = await self._one("robots", "id", robot_b_id, tx)
@@ -453,10 +457,6 @@ class AppwriteDatabase:
                     registered = {int(r["robot_id"]) for r in registrations if int(r["competition_id"]) == competition_id}
                     if robot_a_id not in registered or robot_b_id not in registered:
                         return "robots_not_registered"
-            if competition_id is not None:
-                comp = await self._one("competitions", "id", competition_id, tx)
-                if not comp: return "competition_not_found"
-                if comp.get("status") not in ("registration", "active"): return "competition_inactive"
             ident = await self._next_id("matches", tx)
             match_row = {
                 "id": ident, "title": title, "game": game, "scheduled_at": scheduled_at,

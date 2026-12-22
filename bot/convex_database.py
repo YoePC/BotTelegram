@@ -202,6 +202,48 @@ class ConvexDatabase(ConvexHTTPClient):
                 return error.message, 0
             raise
 
+    async def register_user(self, telegram_id: int, username: str | None, first_name: str):
+        return await super().register_user(telegram_id, username, first_name)
+
+    async def list_competition_robots(self, competition_id: int):
+        return await super().list_competition_robots(competition_id)
+
+    async def list_matches(self, limit: int = 10, include_all: bool = False):
+        return await super().list_matches(limit=limit, include_all=include_all)
+
+    async def list_competition_matches(self, competition_id: int):
+        return await super().list_competition_matches(competition_id)
+
+    async def list_streams(self, limit: int = 10):
+        return await super().list_streams(limit=limit)
+
+    async def get_wallet(self, telegram_id: int):
+        return await super().get_wallet(telegram_id)
+
+    async def place_bet(self, match_id: int, user_id: int, side: str, amount: int):
+        return await super().place_bet(match_id, user_id, side, amount)
+
+    async def raise_bet(self, bet_id: int, user_id: int, new_amount: int):
+        return await super().raise_bet(bet_id, user_id, new_amount)
+
+    async def list_open_bets(self, match_id: int):
+        return await super().list_open_bets(match_id)
+
+    async def accept_bet(self, bet_id: int, user_id: int):
+        return await super().accept_bet(bet_id, user_id)
+
+    async def get_bet_market(self, match_id: int):
+        return await super().get_bet_market(match_id)
+
+    async def list_user_bets(self, user_id: int, limit: int = 20):
+        return await super().list_user_bets(user_id, limit=limit)
+
+    async def list_results(self, limit: int = 10):
+        return await super().list_results(limit=limit)
+
+    async def list_payment_methods(self, active_only: bool = False):
+        return await super().list_payment_methods(active_only=active_only)
+
     async def claim_recharge(self, telegram_id: int):
         result = await super().claim_recharge(telegram_id)
         if isinstance(result, list) and len(result) == 2:

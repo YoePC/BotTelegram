@@ -937,9 +937,10 @@ class AppwriteDatabase:
                 admin_id, "view_payout_request_destination", request_id,
                 "Consulta del destino asociado a una solicitud de retiro", tx,
             )
-        row["destination_snapshot"] = json.loads(
-            decrypt_payment_details(row["destination_snapshot"])
-        )
+        snapshot = json.loads(decrypt_payment_details(row["destination_snapshot"]))
+        if isinstance(snapshot.get("details"), str):
+            snapshot["details"] = json.loads(snapshot["details"])
+        row["destination_snapshot"] = snapshot
         return row
 
     async def review_payout_request(self, request_id: int, admin_id: int, action: str, note: str = "", payment_reference: str = "") -> bool:

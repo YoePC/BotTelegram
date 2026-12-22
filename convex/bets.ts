@@ -191,3 +191,29 @@ export const getCommissions = internalQuery({
     return { total: rows.reduce((sum, row) => sum + row.amount, 0), pairs: rows.length };
   },
 });
+
+
+export const claimRecharge = internalMutation({
+  args: { telegram_id: v.number() },
+  handler: async (ctx, args) => {
+    const wallet = await ctx.db.query("wallets").withIndex("by_telegram_id", q =>
+      q.eq("telegram_id", args.telegram_id)).unique();
+    if (!wallet) return ["wallet_not_found", 0];
+    if (wallet.balance > 0) return ["not_empty", wallet.balance];
+    const activeBets = await ctx.db.query("bets").withIndex("by_user", q =>
+      q.eq("user_id", args.telegram_id)).collect();
+    if (activeBets.some(row => ["waiting", "matched"].includes(row.status))) return ["active_bets", 0];
+    if (!wallet.depleted_at) {
+      await ctx.db.patch(wallet._id, { depleted_at: now() });
+      return ["waiting", 20];
+    }
+    const elapsed = Math.floor((Date.now() - Date.parse(wallet.depleted_at)) / 1000);
+    if (!Number.isFinite(elapsed) || elapsed < 1200) return ["waiting", Math.max(1, 1200 - (Number.isFinite(elapsed) ? elapsed : 0))];
+    await ctx.db.patch(wallet._id, { balance: 500, depleted_at: undefined });
+    await ctx.db.insert("wallet_transactions", {
+      id: await nextId(ctx, "wallet_transactions"), user_id: args.telegram_id,
+      amount: 500, kind: "recharge", details: "Recarga gratuita de prueba", created_at: now(),
+    });
+    return ["ok", 500];
+  },
+});

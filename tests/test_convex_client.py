@@ -92,6 +92,38 @@ class ConvexHTTPClientTests(unittest.IsolatedAsyncioTestCase):
         decrypt.assert_called_once_with("enc:v1:opaque-snapshot")
         self.assertEqual(row["destination_snapshot"]["details"], {"email": "a@example.com"})
 
+    async def test_owner_scoped_destination_is_decrypted_and_snapshot_reencrypted(self):
+        client = FakeConvexClient()
+        calls = []
+        async def fake_request(method, path, *, payload=None, params=None):
+            calls.append((method, path, payload, params))
+            if path == "/bot/payout-destinations/get":
+                return {
+                    "id": 9, "user_id": 123, "kind": "zelle", "currency": "USD",
+                    "holder_name": "Cliente", "encrypted_details": "enc:v1:destination",
+                }
+            return {"request_id": 77}
+        client.request = fake_request
+        import json
+        clear_details = json.dumps({"zelle_contact": "cliente@example.com"})
+        with patch("bot.payment_security.decrypt_payment_details", return_value=clear_details) as decrypt, \\
+             patch("bot.payment_security.encrypt_payment_details", return_value="enc:v1:snapshot") as encrypt:
+            result = await client.create_payout_request_from_destination(123, 9, 2500)
+        self.assertEqual(result, {"request_id": 77})
+        self.assertEqual(calls[0], ("GET", "/bot/payout-destinations/get", None, {
+            "user_id": 123, "destination_id": 9,
+        }))
+        decrypt.assert_called_once_with("enc:v1:destination")
+        snapshot = json.loads(encrypt.call_args.args[0])
+        self.assertEqual(snapshot, {
+            "destination_id": 9, "kind": "zelle", "currency": "USD",
+            "holder_name": "Cliente", "details": {"zelle_contact": "cliente@example.com"},
+        })
+        self.assertEqual(calls[1], ("POST", "/bot/payouts/create", {
+            "user_id": 123, "destination_id": 9, "amount_minor": 2500,
+            "encrypted_snapshot": "enc:v1:snapshot",
+        }, None))
+
     async def test_payout_request_sends_only_encrypted_snapshot(self):
         client = FakeConvexClient()
         await client.create_payout_request(123, 9, 1500, "encrypted-snapshot")

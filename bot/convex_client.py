@@ -1,0 +1,201 @@
+"""Cliente HTTP asíncrono para las rutas privadas de Convex.
+
+Esta capa no selecciona ni reemplaza el backend actual. Solo ofrece transporte
+para las rutas que ya están implementadas y validadas en convex/http.ts.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+
+class ConvexAPIError(RuntimeError):
+    """Error devuelto por una HTTP Action de Convex."""
+
+    def __init__(self, status: int, message: str):
+        self.status = status
+        self.message = message
+        super().__init__(f"Convex HTTP {status}: {message}")
+
+
+class ConvexHTTPClient:
+    def __init__(self, site_url: str, api_secret: str, timeout: float = 15.0):
+        self.site_url = site_url.strip().rstrip("/")
+        self.api_secret = api_secret.strip()
+        self.timeout = timeout
+        if not self.site_url.startswith("https://"):
+            raise ValueError("CONVEX_SITE_URL debe ser una URL HTTPS.")
+        if not self.api_secret:
+            raise ValueError("BOT_API_SECRET no puede estar vacío.")
+
+    @classmethod
+    def from_env(cls) -> "ConvexHTTPClient":
+        site_url = os.getenv("CONVEX_SITE_URL", "").strip()
+        api_secret = os.getenv("BOT_API_SECRET", "").strip()
+        if not site_url or not api_secret:
+            raise RuntimeError(
+                "Para usar el cliente Convex configura CONVEX_SITE_URL y "
+                "BOT_API_SECRET en el entorno privado del bot."
+            )
+        return cls(site_url, api_secret)
+
+    def _request_sync(
+        self,
+        method: str,
+        path: str,
+        *,
+        payload: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> Any:
+        url = f"{self.site_url}{path}"
+        if params:
+            encoded = urlencode({
+                key: str(value).lower() if isinstance(value, bool) else str(value)
+                for key, value in params.items() if value is not None
+            })
+            if encoded:
+                url = f"{url}?{encoded}"
+        body = None if payload is None else json.dumps(payload).encode("utf-8")
+        request = Request(
+            url,
+            data=body,
+            method=method.upper(),
+            headers={
+                "Authorization": f"Bearer {self.api_secret}",
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+            },
+        )
+        try:
+            with urlopen(request, timeout=self.timeout) as response:
+                raw = response.read()
+                return json.loads(raw.decode("utf-8")) if raw else None
+        except HTTPError as error:
+            raw = error.read()
+            try:
+                data = json.loads(raw.decode("utf-8")) if raw else {}
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                data = {}
+            message = data.get("error", f"HTTP {error.code}") if isinstance(data, dict) else f"HTTP {error.code}"
+            raise ConvexAPIError(error.code, str(message)) from error
+        except URLError as error:
+            raise ConnectionError("No se pudo conectar con Convex.") from error
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise ConvexAPIError(502, "Convex devolvió una respuesta JSON no válida.") from error
+
+    async def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        payload: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> Any:
+        if not path.startswith("/bot/") or ".." in path:
+            raise ValueError("Ruta privada Convex no permitida.")
+        return await asyncio.to_thread(
+            self._request_sync, method, path, payload=payload, params=params
+        )
+
+    async def register_user(self, telegram_id: int, username: str | None, first_name: str):
+        return await self.request("POST", "/bot/users/register", payload={
+            "telegram_id": telegram_id, "username": username, "first_name": first_name,
+        })
+
+    async def get_user(self, telegram_id: int):
+        return await self.request("GET", "/bot/users/get", params={"telegram_id": telegram_id})
+
+    async def set_display_name(self, telegram_id: int, display_name: str):
+        return await self.request("POST", "/bot/users/display-name", payload={
+            "telegram_id": telegram_id, "display_name": display_name,
+        })
+
+    async def create_robot(self, name: str, description: str, owner_telegram_id: int):
+        return await self.request("POST", "/bot/robots/create", payload={
+            "name": name, "description": description, "owner_telegram_id": owner_telegram_id,
+        })
+
+    async def list_robots(self, owner_telegram_id: int):
+        return await self.request("GET", "/bot/robots/list", params={
+            "owner_telegram_id": owner_telegram_id,
+        })
+
+    async def get_robot(self, robot_id: int):
+        return await self.request("GET", "/bot/robots/get", params={"robot_id": robot_id})
+
+    async def list_competitions(self, include_finished: bool = False):
+        return await self.request("GET", "/bot/competitions/list", params={
+            "include_finished": include_finished,
+        })
+
+    async def get_competition(self, competition_id: int):
+        return await self.request("GET", "/bot/competitions/get", params={
+            "competition_id": competition_id,
+        })
+
+    async def register_competition_robot(self, competition_id: int, robot_id: int, telegram_id: int):
+        return await self.request("POST", "/bot/competitions/register-robot", payload={
+            "competition_id": competition_id, "robot_id": robot_id, "telegram_id": telegram_id,
+        })
+
+    async def list_competition_robots(self, competition_id: int):
+        return await self.request("GET", "/bot/competitions/robots", params={
+            "competition_id": competition_id,
+        })
+
+    async def list_matches(self, limit: int = 10, include_all: bool = False):
+        return await self.request("GET", "/bot/matches/list", params={
+            "limit": limit, "include_all": include_all,
+        })
+
+    async def get_match_for_betting(self, match_id: int):
+        return await self.request("GET", "/bot/matches/get-for-betting", params={
+            "match_id": match_id,
+        })
+
+    async def list_competition_matches(self, competition_id: int):
+        return await self.request("GET", "/bot/competitions/matches", params={
+            "competition_id": competition_id,
+        })
+
+    async def list_streams(self, limit: int = 10):
+        return await self.request("GET", "/bot/matches/streams", params={"limit": limit})
+
+    async def get_wallet(self, telegram_id: int):
+        return await self.request("GET", "/bot/wallet/get", params={"telegram_id": telegram_id})
+
+    async def claim_recharge(self, telegram_id: int):
+        return await self.request("POST", "/bot/wallet/recharge", payload={
+            "telegram_id": telegram_id,
+        })
+
+    async def place_bet(self, match_id: int, user_id: int, side: str, amount: int):
+        return await self.request("POST", "/bot/bets/place", payload={
+            "match_id": match_id, "user_id": user_id, "side": side, "amount": amount,
+        })
+
+    async def raise_bet(self, bet_id: int, user_id: int, new_amount: int):
+        return await self.request("POST", "/bot/bets/raise", payload={
+            "bet_id": bet_id, "user_id": user_id, "new_amount": new_amount,
+        })
+
+    async def list_open_bets(self, match_id: int):
+        return await self.request("GET", "/bot/bets/open", params={"match_id": match_id})
+
+    async def accept_bet(self, bet_id: int, user_id: int):
+        return await self.request("POST", "/bot/bets/accept", payload={
+            "bet_id": bet_id, "user_id": user_id,
+        })
+
+    async def get_bet_market(self, match_id: int):
+        return await self.request("GET", "/bot/bets/market", params={"match_id": match_id})
+
+    async def list_user_bets(self, user_id: int, limit: int = 20):
+        return await self.request("GET", "/bot/bets/user", params={
+            "user_id": user_id, "limit": limit,
+        })

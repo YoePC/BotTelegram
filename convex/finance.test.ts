@@ -268,6 +268,35 @@ describe("Convex cash finance workflows", () => {
     });
   });
 
+  it("does not credit a deposit when the resulting cash balance exceeds safe integer precision", async () => {
+    const t = convexTest(schema, modules);
+    const methodId = await t.mutation(internal.finance.createPaymentMethod, {
+      name: "Transferencia USD", kind: "transferencia", currency: "USD",
+      instructions: "Instrucciones", recipient_label: "Cuenta",
+      recipient_details_encrypted: "fernet:recipient", admin_id: 9001,
+    });
+    await t.run(async ctx => {
+      await ctx.db.insert("cash_accounts", {
+        id: 1, user_id: 916, currency: "USD", balance_minor: Number.MAX_SAFE_INTEGER - 500,
+        reserved_minor: 0, updated_at: new Date().toISOString(),
+      });
+    });
+    const requestId = await t.mutation(internal.finance.createDepositRequest, {
+      user_id: 916, payment_method_id: methodId, currency: "USD",
+      amount_minor: 1000, reference: "REF-OVERFLOW",
+    });
+    await expect(t.mutation(internal.finance.reviewDepositRequest, {
+      request_id: requestId, status: "verified", admin_id: 9001,
+    })).rejects.toThrow("Saldo monetario inconsistente.");
+    const request = await t.run(ctx => ctx.db.query("deposit_requests")
+      .withIndex("by_legacy_id", q => q.eq("id", requestId)).unique());
+    expect(request?.status).toBe("pending_review");
+    const account = await t.query(internal.finance.getCashBalance, { user_id: 916, currency: "USD" });
+    expect(account.balance_minor).toBe(Number.MAX_SAFE_INTEGER - 500);
+    const ledger = await t.run(ctx => ctx.db.query("cash_ledger").collect());
+    expect(ledger).toHaveLength(0);
+  });
+
   it("truncates long payout payment references to 200 characters like SQLite", async () => {
     const t = convexTest(schema, modules);
     const destinationId = await t.mutation(internal.finance.createPayoutDestination, {

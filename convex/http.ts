@@ -19,10 +19,21 @@ function authorized(request: Request): boolean {
 
 function configuredAdmin(adminId: number): boolean {
   if (!Number.isSafeInteger(adminId) || adminId <= 0) return false;
-  const ids = (process.env.BOT_ADMIN_IDS ?? "")
-    .split(",")
+
+  // Legacy format: comma-separated IDs. Also support one ID per Convex
+  // environment variable, avoiding commas in the dashboard editor.
+  const configuredIds = [
+    ...(process.env.BOT_ADMIN_IDS ?? "").split(","),
+    process.env.BOT_ADMIN_ID ?? "",
+    ...Array.from({ length: 20 }, (_, index) =>
+      process.env[`BOT_ADMIN_ID_${index + 1}`] ?? ""
+    ),
+  ];
+
+  const ids = configuredIds
     .map((value) => value.trim())
-    .filter(Boolean);
+    .filter((value) => /^\\d+$/.test(value));
+
   return ids.includes(String(adminId));
 }
 

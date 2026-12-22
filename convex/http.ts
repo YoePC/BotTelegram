@@ -536,6 +536,41 @@ http.route({
 });
 
 http.route({
+  path: "/bot/bets/user/stats",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const userId = Number(new URL(request.url).searchParams.get("user_id"));
+      if (!Number.isSafeInteger(userId) || userId <= 0) {
+        return json({ error: "invalid_user_id" }, 400);
+      }
+      return json(await ctx.runQuery(internal.bets.getUserBetStats, { user_id: userId }));
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/results/list",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const params = new URL(request.url).searchParams;
+      const limit = params.has("limit") ? Number(params.get("limit")) : undefined;
+      if (limit !== undefined && !Number.isFinite(limit)) {
+        return json({ error: "invalid_limit" }, 400);
+      }
+      return json(await ctx.runQuery(internal.matches.listResults, { limit }));
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
   path: "/bot/admin/bets/commissions",
   method: "GET",
   handler: httpAction(async (ctx, request) => {

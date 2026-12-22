@@ -98,7 +98,7 @@ export default defineSchema({
 
   payout_destinations: defineTable({
     id: v.number(), user_id: v.number(), kind: v.string(), currency: v.string(),
-    holder_name: v.string(), details: v.string(), is_active: v.boolean(),
+    holder_name: v.string(), details: v.string(), masked_details: v.optional(v.string()), is_active: v.boolean(),
     created_at: v.string(), updated_at: v.string(),
   }).index("by_legacy_id", ["id"]).index("by_user", ["user_id"])
     .index("by_user_active", ["user_id", "is_active"]),

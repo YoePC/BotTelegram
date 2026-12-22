@@ -317,7 +317,7 @@ def compare_snapshots(sqlite_data, appwrite_data, sample_limit: int = 10) -> dic
                 indexed[encoded_key] = {
                     field: _canonical_value(table, field, value)
                     for field, value in row.items()
-                    if field != "_row_id" and value is not None
+                    if field != "_row_id" and not (table in {"users", "wallets"} and field == "id") and value is not None
                 }
             return indexed, duplicates
 

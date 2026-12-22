@@ -204,12 +204,21 @@ def read_sqlite(path: Path) -> tuple[sqlite3.Connection, dict[str, list[dict[str
     return connection, data
 
 
+async def read_appwrite_store(store: Any) -> dict[str, list[dict[str, Any]]]:
+    """Lee todas las tablas por list_rows; no expone métodos de escritura."""
+    from bot.appwrite_database import _dict
+
+    data = {}
+    for table in TABLES:
+        data[table] = [_dict(row) for row in await store.list_rows(table, limit=500)]
+    return data
+
+
 async def read_appwrite() -> dict[str, list[dict[str, Any]]]:
     load_dotenv()
     from appwrite.client import Client
     from appwrite.services.tables_db import TablesDB
     from bot.appwrite_store import AppwriteStore
-    from bot.appwrite_database import _dict
 
     values = {
         "APPWRITE_ENDPOINT": os.getenv("APPWRITE_ENDPOINT", "https://nyc.cloud.appwrite.io/v1").strip(),
@@ -222,10 +231,7 @@ async def read_appwrite() -> dict[str, list[dict[str, Any]]]:
         raise RuntimeError("Faltan variables de Appwrite: " + ", ".join(missing) + ". No compartas la API Key.")
     client = Client().set_endpoint(values["APPWRITE_ENDPOINT"]).set_project(values["APPWRITE_PROJECT_ID"]).set_key(values["APPWRITE_API_KEY"])
     store = AppwriteStore(TablesDB(client), values["APPWRITE_DATABASE_ID"])
-    data = {}
-    for table in TABLES:
-        data[table] = [_dict(row) for row in await store.list_rows(table, limit=500)]
-    return data
+    return await read_appwrite_store(store)
 
 
 def main() -> None:

@@ -192,8 +192,14 @@ class ConvexDatabase(ConvexHTTPClient):
             "admin_id": self._admin(),
         })
 
-    async def create_payment_method(self, **kwargs):
-        result = await super().create_payment_method(**kwargs)
+    async def create_payment_method(self, name: str, kind: str, currency: str,
+                                    instructions: str, recipient_label: str,
+                                    recipient_details: str, admin_id: int):
+        result = await super().create_payment_method(
+            name=name, kind=kind, currency=currency, instructions=instructions,
+            recipient_label=recipient_label, recipient_details=recipient_details,
+            admin_id=admin_id,
+        )
         return int(result["method_id"])
 
     async def set_payment_method_active(self, method_id: int, active: bool, admin_id: int):
@@ -221,9 +227,11 @@ class ConvexDatabase(ConvexHTTPClient):
             raise
 
     async def create_payout_destination(self, user_id: int, kind: str, currency: str,
-                                        holder_name: str, **details):
+                                        holder_name: str, bank_name: str = "",
+                                        account_number: str = "", zelle_contact: str = ""):
         result = await super().create_payout_destination(
-            user_id, kind, currency, holder_name, **details,
+            user_id, kind, currency, holder_name, bank_name=bank_name,
+            account_number=account_number, zelle_contact=zelle_contact,
         )
         return int(result["destination_id"])
 

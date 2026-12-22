@@ -1344,7 +1344,7 @@ async def run_user_bot(settings, db) -> None:
         for item in recent[:5]:
             amount = int(item["amount_minor"]); kind_label = "Depósito" if item["kind"] == "deposit" else "Retiro"
             date = str(item.get("created_at") or item.get("requested_at") or "Fecha no disponible")
-            lines.append(f"#{item['id']} · {kind_label} · {amount // 100}.{amount % 100:02d} {item['currency']}\\n{labels.get(item['status'], item['status'])} · {date[:16]}")
+            lines.append(f"#{item['id']} · {kind_label} · {amount // 100}.{amount % 100:02d} {item['currency']}\n{labels.get(item['status'], item['status'])} · {date[:16]}")
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="💸 Solicitar retiro", callback_data="cash:withdraw")],
             [InlineKeyboardButton(text="📚 Historial financiero completo", callback_data="finance:history:all:all:all:0")],
@@ -1382,20 +1382,22 @@ async def run_user_bot(settings, db) -> None:
         rows = [
             [InlineKeyboardButton(text=label, callback_data=f"finance:history:{value}:{status}:{currency}:0") for label, value in (("Todos", "all"), ("Depósitos", "deposit"), ("Retiros", "payout"))],
             [InlineKeyboardButton(text=value, callback_data=f"finance:history:{kind}:{status}:{value}:0") for value in ("all", "USD", "DOP", "CUP")],
-            [InlineKeyboardButton(text="Todos los estados", callback_data=f"finance:history:{kind}:all:{currency}:0"), InlineKeyboardButton(text="En revisión", callback_data=f"finance:history:{kind}:pending_review:{currency}:0")],
+            [InlineKeyboardButton(text="Todos", callback_data=f"finance:history:{kind}:all:{currency}:0"), InlineKeyboardButton(text="En revisión", callback_data=f"finance:history:{kind}:pending_review:{currency}:0")],
+            [InlineKeyboardButton(text="Verificados", callback_data=f"finance:history:{kind}:verified:{currency}:0"), InlineKeyboardButton(text="Aprobados", callback_data=f"finance:history:{kind}:approved:{currency}:0")],
+            [InlineKeyboardButton(text="Pagados", callback_data=f"finance:history:{kind}:paid:{currency}:0"), InlineKeyboardButton(text="Rechazados", callback_data=f"finance:history:{kind}:rejected:{currency}:0")],
         ]
         if not page_items: lines.append("No hay operaciones con estos filtros.")
         for item in page_items:
             amount = int(item["amount_minor"]); label = "Depósito" if item["kind"] == "deposit" else "Retiro"
             date = str(item.get("created_at") or item.get("requested_at") or "Fecha no disponible")
-            lines.append(f"#{item['id']} · {label} · {amount // 100}.{amount % 100:02d} {item['currency']}\\n{labels.get(item['status'], item['status'])} · {date[:16]}")
+            lines.append(f"#{item['id']} · {label} · {amount // 100}.{amount % 100:02d} {item['currency']}\n{labels.get(item['status'], item['status'])} · {date[:16]}")
             rows.append([InlineKeyboardButton(text=f"🔎 Ver {label.lower()} #{item['id']}", callback_data=f"finance:item:{item['kind']}:{item['id']}:{kind}:{status}:{currency}:{offset}")])
         nav = []
         if offset > 0: nav.append(InlineKeyboardButton(text="⬅️ Anterior", callback_data=f"finance:history:{kind}:{status}:{currency}:{max(0, offset-8)}"))
         if has_more: nav.append(InlineKeyboardButton(text="Siguiente ➡️", callback_data=f"finance:history:{kind}:{status}:{currency}:{offset+8}"))
         if nav: rows.append(nav)
         rows.append([InlineKeyboardButton(text="⬅️ Mi panel financiero", callback_data="finance:home")])
-        await edit_message_if_changed(target.message, "\\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        await edit_message_if_changed(target.message, "\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
 
     @dp.callback_query(F.data.startswith("finance:history:"))
     async def user_financial_history_callback(callback: CallbackQuery) -> None:
@@ -1427,7 +1429,7 @@ async def run_user_bot(settings, db) -> None:
             if item.get("payment_reference"): lines.append(f"Referencia externa: {item['payment_reference']}")
         if item.get("review_note"): lines.append(f"Nota administrativa: {item['review_note'][:500]}")
         lines.extend(["", "Este historial no incluye puntos de la billetera virtual."])
-        await edit_message_if_changed(callback.message, "\\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+        await edit_message_if_changed(callback.message, "\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="⬅️ Volver al historial", callback_data=f"finance:history:{filter_kind}:{status}:{currency}:{offset}")],
             [InlineKeyboardButton(text="📊 Mi panel financiero", callback_data="finance:home")],
         ]))

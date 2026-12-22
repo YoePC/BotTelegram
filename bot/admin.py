@@ -43,7 +43,7 @@ def admin_keyboard() -> ReplyKeyboardMarkup:
             [KeyboardButton(text="🏠 Inicio"), KeyboardButton(text="📋 Topes")],
             [KeyboardButton(text="🏆 Competencias"), KeyboardButton(text="📊 Comisiones")],
             [KeyboardButton(text="👥 Usuarios"), KeyboardButton(text="💳 Métodos de pago")],
-            [KeyboardButton(text="💵 Depósitos"), KeyboardButton(text="🏦 Destinos de cobro")],
+            [KeyboardButton(text="💵 Depósitos"), KeyboardButton(text="🏦 Destinos de cobro")],\n            [KeyboardButton(text="💸 Retiros")],
             [KeyboardButton(text="➕ Crear Tope"), KeyboardButton(text="❔ Ayuda")],
         ],
         resize_keyboard=True,
@@ -1214,6 +1214,156 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             "🏦 DESTINOS DE COBRO\nSelecciona un registro para consultar sus datos completos. "
             "Esta información solo se muestra en el chat privado de administradores.",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        )
+
+    async def show_payout_requests(target, edit: bool = False) -> None:
+        requests = await db.list_payout_requests(status="pending_review", limit=50)
+        approved = await db.list_payout_requests(status="approved", limit=50)
+        items = sorted([*requests, *approved], key=lambda row: int(row["id"]), reverse=True)
+        lines = ["💸 SOLICITUDES DE RETIRO", ""]
+        rows = []
+        if not items:
+            lines.append("No hay solicitudes pendientes ni aprobadas.")
+        for item in items:
+            amount = int(item["amount_minor"])
+            state = "Pendiente de revisión" if item["status"] == "pending_review" else "Aprobada · falta registrar el pago"
+            lines.append(
+                f"#{item['id']} · Usuario {item['user_id']} · "
+                f"{amount // 100}.{amount % 100:02d} {item['currency']} · {state}"
+            )
+            rows.append([InlineKeyboardButton(
+                text=f"#{item['id']} · {amount // 100}.{amount % 100:02d} {item['currency']} · {item['status']}",
+                callback_data=f"adminwithdraw:view:{item['id']}",
+            )])
+        rows.append([InlineKeyboardButton(text="🔄 Actualizar", callback_data="adminwithdraw:list")])
+        rows.append([InlineKeyboardButton(text="⬅️ Volver al panel", callback_data="adminhome")])
+        body = "\n".join(lines)
+        if edit:
+            await edit_message_if_changed(target.message if hasattr(target, "message") else target, body, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+        else:
+            await target.answer(body, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+
+    @dp.message(Command("retiros"))
+    @dp.message(F.text == "💸 Retiros")
+    async def admin_withdrawals(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ No autorizado.")
+            return
+        await show_payout_requests(message)
+
+    @dp.callback_query(F.data == "adminwithdraw:list")
+    async def admin_withdrawals_refresh(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        await show_payout_requests(callback, edit=True)
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("adminwithdraw:view:"))
+    async def admin_withdrawal_detail(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        raw_id = callback.data.rsplit(":", 1)[-1] if callback.data else ""
+        if not raw_id.isascii() or not raw_id.isdecimal() or not 1 <= int(raw_id) <= 2_147_483_647:
+            await callback.answer("Solicitud no válida.", show_alert=True)
+            return
+        request_id = int(raw_id)
+        item = await db.get_payout_request_for_admin(request_id, callback.from_user.id)
+        if not item:
+            await callback.answer("Solicitud no encontrada.", show_alert=True)
+            return
+        snapshot = item["destination_snapshot"]
+        details = snapshot["details"]
+        if snapshot["kind"] == "zelle":
+            destination = f"Zelle: {details['zelle_contact']}"
+        else:
+            destination = f"Banco: {details['bank_name']}\nCuenta: {details['account_number']}"
+        amount = int(item["amount_minor"])
+        state = item["status"]
+        lines = [
+            f"💸 RETIRO #{request_id}",
+            f"Usuario Telegram: {item['user_id']}",
+            f"Importe: {amount // 100}.{amount % 100:02d} {item['currency']}",
+            f"Estado: {state}",
+            f"Titular: {snapshot['holder_name']}",
+            destination,
+            f"Solicitado: {item.get('requested_at') or 'No disponible'}",
+        ]
+        if item.get("review_note"):
+            lines.append(f"Nota: {item['review_note']}")
+        if item.get("payment_reference"):
+            lines.append(f"Referencia externa: {item['payment_reference']}")
+        rows = []
+        if state == "pending_review":
+            rows.extend([
+                [InlineKeyboardButton(text="✅ Aprobar", callback_data=f"adminwithdraw:set:{request_id}:approved")],
+                [InlineKeyboardButton(text="❌ Rechazar y liberar saldo", callback_data=f"adminwithdraw:set:{request_id}:rejected")],
+            ])
+        elif state == "approved":
+            lines.append("\nPara registrar el pago después de realizar la transferencia externamente, envía:\n"
+                         f"/pagar_retiro {request_id} | REFERENCIA_EXTERNA")
+        rows.append([InlineKeyboardButton(text="⬅️ Volver a retiros", callback_data="adminwithdraw:list")])
+        await edit_message_if_changed(
+            callback.message, "\n".join(lines),
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        )
+        await callback.answer("Consulta registrada en auditoría.")
+
+    @dp.callback_query(F.data.startswith("adminwithdraw:set:"))
+    async def admin_withdrawal_review(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        try:
+            _, _, raw_id, action = callback.data.split(":")
+            request_id = int(raw_id)
+        except (ValueError, AttributeError):
+            await callback.answer("Solicitud no válida.", show_alert=True)
+            return
+        if action not in {"approved", "rejected"}:
+            await callback.answer("Acción no válida.", show_alert=True)
+            return
+        changed = await db.review_payout_request(request_id, callback.from_user.id, action)
+        if not changed:
+            await callback.answer("La solicitud cambió de estado o no se pudo actualizar.", show_alert=True)
+            return
+        message = (
+            f"Solicitud #{request_id} aprobada. Realiza la transferencia externamente y después registra su referencia con /pagar_retiro."
+            if action == "approved"
+            else f"Solicitud #{request_id} rechazada. El importe reservado fue liberado."
+        )
+        await edit_message_if_changed(
+            callback.message, message,
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="📥 Ver retiros", callback_data="adminwithdraw:list")]
+            ]),
+        )
+        await callback.answer("Estado actualizado.")
+
+    @dp.message(Command("pagar_retiro"))
+    async def admin_mark_withdrawal_paid(message: Message) -> None:
+        if not is_admin(message):
+            await message.answer("⛔ No autorizado.")
+            return
+        raw = (message.text or "").partition(" ")[2].strip()
+        parts = [part.strip() for part in raw.split("|", 1)]
+        if len(parts) != 2 or not parts[0].isascii() or not parts[0].isdecimal() or not parts[1]:
+            await message.answer("Formato: /pagar_retiro ID_SOLICITUD | REFERENCIA_EXTERNA\nUsa este comando solo después de completar la transferencia.")
+            return
+        request_id = int(parts[0])
+        if not 1 <= request_id <= 2_147_483_647 or len(parts[1]) > 200:
+            await message.answer("ID o referencia no válidos.")
+            return
+        changed = await db.review_payout_request(
+            request_id, message.from_user.id, "paid",
+            payment_reference=parts[1],
+        )
+        if not changed:
+            await message.answer("No se registró el pago. Comprueba que la solicitud esté aprobada, pendiente de pago y que la referencia sea válida.")
+            return
+        await message.answer(
+            f"✅ Retiro #{request_id} marcado como pagado. La referencia externa quedó registrada."
         )
 
     @dp.callback_query(F.data.startswith("adminpayout:view:"))

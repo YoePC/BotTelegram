@@ -216,6 +216,58 @@ describe("Convex cash finance workflows", () => {
     expect(row?.currency).toBe("USD");
   });
 
+  it("rejects duplicate deposit references regardless of currency letter case", async () => {
+    const t = convexTest(schema, modules);
+    const methodId = await t.mutation(internal.finance.createPaymentMethod, {
+      name: "Transferencia USD", kind: "transferencia", currency: "USD",
+      instructions: "Instrucciones", recipient_label: "Cuenta",
+      recipient_details_encrypted: "fernet:recipient", admin_id: 9001,
+    });
+    await t.mutation(internal.finance.createDepositRequest, {
+      user_id: 913, payment_method_id: methodId, currency: "USD",
+      amount_minor: 1500, reference: "REF-CASE-DUP",
+    });
+    await expect(t.mutation(internal.finance.createDepositRequest, {
+      user_id: 914, payment_method_id: methodId, currency: "usd",
+      amount_minor: 1500, reference: "REF-CASE-DUP",
+    })).rejects.toThrow("Esa referencia ya fue utilizada para este método.");
+    const rows = await t.run(ctx => ctx.db.query("deposit_requests").collect());
+    expect(rows).toHaveLength(1);
+  });
+
+  it("credits a verified deposit once while preserving reserved cash", async () => {
+    const t = convexTest(schema, modules);
+    const methodId = await t.mutation(internal.finance.createPaymentMethod, {
+      name: "Transferencia DOP", kind: "transferencia", currency: "DOP",
+      instructions: "Instrucciones", recipient_label: "Cuenta",
+      recipient_details_encrypted: "fernet:recipient", admin_id: 9001,
+    });
+    await t.run(async ctx => {
+      await ctx.db.insert("cash_accounts", {
+        id: 1, user_id: 915, currency: "DOP", balance_minor: 10000,
+        reserved_minor: 3000, updated_at: new Date().toISOString(),
+      });
+    });
+    const requestId = await t.mutation(internal.finance.createDepositRequest, {
+      user_id: 915, payment_method_id: methodId, currency: "DOP",
+      amount_minor: 2500, reference: "REF-PRESERVE-RESERVE",
+    });
+    expect(await t.mutation(internal.finance.reviewDepositRequest, {
+      request_id: requestId, status: "verified", admin_id: 9001,
+    })).toBe(true);
+    expect(await t.mutation(internal.finance.reviewDepositRequest, {
+      request_id: requestId, status: "verified", admin_id: 9001,
+    })).toBe(false);
+    expect(await t.query(internal.finance.getCashBalance, { user_id: 915, currency: "DOP" }))
+      .toEqual({ balance_minor: 12500, reserved_minor: 3000, available_minor: 9500 });
+    const ledger = await t.run(ctx => ctx.db.query("cash_ledger").collect());
+    expect(ledger.filter(x => x.idempotency_key === `deposit:${requestId}`)).toHaveLength(1);
+    expect(ledger[0]).toMatchObject({
+      user_id: 915, currency: "DOP", amount_minor: 2500,
+      kind: "deposit_credit", reference_type: "deposit", reference_id: requestId,
+    });
+  });
+
   it("truncates long payout payment references to 200 characters like SQLite", async () => {
     const t = convexTest(schema, modules);
     const destinationId = await t.mutation(internal.finance.createPayoutDestination, {

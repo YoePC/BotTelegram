@@ -1,4 +1,4 @@
-"""Comprueba la conexión y las 12 tablas de Appwrite sin modificar datos.
+"""Comprueba la conexión y las 18 tablas de Appwrite sin modificar datos.
 
 Ejecutar desde la raíz:
     python -m scripts.check_appwrite
@@ -27,6 +27,12 @@ EXPECTED_TABLES = (
     "bets",
     "wallet_transactions",
     "bet_commissions",
+    "payment_methods",
+    "deposit_requests",
+    "payout_destinations",
+    "cash_accounts",
+    "cash_ledger",
+    "payout_requests",
 )
 
 
@@ -59,7 +65,7 @@ def main() -> None:
         print("\nNo se pudo verificar: " + ", ".join(failures))
         raise SystemExit(1)
 
-    print("\n[OK] Conexión correcta y las 12 tablas están accesibles.")
+    print(f"\n[OK] Conexión correcta y las {len(EXPECTED_TABLES)} tablas están accesibles.")
     print("Comprobación de solo lectura: no modifica Appwrite ni SQLite.")
 
 

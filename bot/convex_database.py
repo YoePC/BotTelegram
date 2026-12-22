@@ -37,6 +37,69 @@ class ConvexDatabase(ConvexHTTPClient):
             raise RuntimeError("Se requiere un administrador configurado para esta operación.")
         return value
 
+    async def create_robot(self, name: str, description: str, owner_telegram_id: int):
+        result = await super().create_robot(name, description, owner_telegram_id)
+        return int(result["robot_id"])
+
+    async def create_match(self, title: str, game: str, scheduled_at: str, admin_id: int,
+                           competition_id: int | None = None, robot_a_id: int | None = None,
+                           robot_b_id: int | None = None):
+        result = await super().create_match(title, game, scheduled_at, admin_id,
+                                            competition_id, robot_a_id, robot_b_id)
+        if "error" in result:
+            return result["error"]
+        return int(result["match_id"])
+
+    async def set_user_display_name(self, telegram_id: int, display_name: str):
+        result = await super().set_display_name(telegram_id, display_name)
+        return bool(result.get("updated"))
+
+    async def set_payment_method_active(self, method_id: int, active: bool, admin_id: int):
+        result = await super().set_payment_method_active(method_id, active, admin_id)
+        return bool(result.get("updated"))
+
+    async def create_payment_method(self, **kwargs):
+        result = await super().create_payment_method(**kwargs)
+        return int(result["method_id"])
+
+    async def create_deposit_request(self, user_id: int, payment_method_id: int,
+                                     currency: str, amount_minor: int, reference: str):
+        result = await super().create_deposit_request(user_id, payment_method_id, currency,
+                                                      amount_minor, reference)
+        return int(result["request_id"])
+
+    async def review_deposit_request(self, request_id: int, status: str, admin_id: int,
+                                     note: str = ""):
+        result = await super().review_deposit_request(request_id, status, admin_id, note)
+        return bool(result.get("reviewed"))
+
+    async def create_payout_destination(self, user_id: int, kind: str, currency: str,
+                                        holder_name: str, **details):
+        result = await super().create_payout_destination(
+            user_id, kind, currency, holder_name, **details,
+        )
+        return int(result["destination_id"])
+
+    async def deactivate_payout_destination(self, user_id: int, destination_id: int):
+        result = await super().deactivate_payout_destination(user_id, destination_id)
+        return bool(result.get("deactivated"))
+
+    async def create_payout_request(self, user_id: int, destination_id: int, amount_minor: int):
+        result = await super().create_payout_request_from_destination(
+            user_id, destination_id, amount_minor,
+        )
+        return int(result["request_id"])
+
+    async def review_payout_request(self, request_id: int, admin_id: int, action: str,
+                                    note: str = "", payment_reference: str = ""):
+        result = await super().review_payout_request(
+            request_id, admin_id, action, note, payment_reference,
+        )
+        return bool(result.get("reviewed"))
+
+    async def claim_recharge(self, telegram_id: int):
+        result = await super().claim_recharge(telegram_id)
+        return result.get("status", "invalid_response"), int(result.get("seconds", 0))
     async def list_competitions(self, include_all: bool = False):
         return await super().list_competitions(include_finished=include_all)
 
@@ -54,7 +117,8 @@ class ConvexDatabase(ConvexHTTPClient):
         return await super().register_competition_robot(competition_id, robot_id, owner_telegram_id)
 
     async def get_competition_standings(self, competition_id: int):
-        return await super().get_competition_standings(competition_id)
+        rows = await super().get_competition_standings(competition_id)
+        return rows or []
 
     async def set_user_display_name(self, telegram_id: int, display_name: str):
         return await super().set_display_name(telegram_id, display_name)

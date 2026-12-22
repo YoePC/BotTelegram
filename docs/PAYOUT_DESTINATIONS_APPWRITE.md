@@ -4,6 +4,26 @@ La función de destinos personales usa una tabla nueva llamada `payout_destinati
 Antes de usarla con `STORAGE_BACKEND=appwrite`, crea la tabla en Appwrite TablesDB
 en la misma base de datos configurada para GalloFight.
 
+## Crear las tablas automáticamente
+
+El repositorio incluye `scripts/setup_appwrite.py`. Desde la raíz del proyecto, con el entorno virtual activo, ejecuta:
+
+```powershell
+python -m scripts.setup_appwrite
+```
+
+El script es idempotente: crea las tablas, columnas e índices que falten y conserva los que ya existen. Prepara el esquema completo definido por el proyecto, incluidas `payout_destinations`, `cash_accounts`, `cash_ledger` y `payout_requests`.
+
+En el archivo local `.env` configura:
+- `APPWRITE_ENDPOINT`
+- `APPWRITE_PROJECT_ID`
+- `APPWRITE_DATABASE_ID`
+- `APPWRITE_SETUP_API_KEY`
+
+La API key de configuración debe tener permisos de administración de tablas, columnas e índices (`tables.write`, `columns.write`, `indexes.write`). No reutilices la API key de ejecución del bot si solo tiene permisos de filas. No pegues la clave en el chat ni la subas a GitHub. El script usa `APPWRITE_SETUP_API_KEY` y no imprime su valor.
+
+Al terminar, verifica en Appwrite Console → Databases → la base configurada → Tables que aparezcan las cuatro tablas y sus índices. Si Appwrite aún está procesando un índice, espera a que su estado sea activo antes de arrancar el bot.
+
 ## Tabla y columnas
 
 ID de tabla: `payout_destinations`

@@ -166,11 +166,17 @@ Si hay cualquier error de integridad, autorización o conciliación:
 - Si ya hubo escrituras nuevas en Convex, exportarlas y reconciliarlas manualmente antes de reabrir el backend anterior; nunca descartarlas sin análisis.
 - Conservar snapshots, checksums, logs y reportes para auditoría.
 
-## 8. Estado actual
+## 8. Estado actual y arranque limpio
 
-- No existe todavía un importador SQLite/Appwrite -> Convex aprobado para producción.
-- No se ha ejecutado exportación ni importación de datos reales.
-- No se ha probado restauración de un respaldo real de producción en esta fase.
-- `bot/main.py` sigue seleccionando SQLite o Appwrite.
-- No configurar `STORAGE_BACKEND=convex` ni ejecutar `npx convex deploy` como parte de esta preparación.
-- El siguiente desarrollo debe ser un preflight de solo lectura para SQLite y Appwrite, seguido de exportadores con snapshots y pruebas. La escritura a Convex se implementará después de validar esos artefactos.
+Los registros SQLite y Appwrite disponibles son datos de prueba y no se importarán. El camino acordado es iniciar el deployment Convex de desarrollo con tablas vacías y registrar desde el bot únicamente información nueva. No ejecutar el importador ni usar `--compare` como condición de entrada para este camino.
+
+- `bot/main.py` admite `sqlite`, `appwrite` y `convex`; SQLite sigue siendo el valor predeterminado.
+- Convex requiere `CONVEX_SITE_URL` (URL HTTPS terminada en `.convex.site`), `BOT_API_SECRET` y al menos un ID positivo en `BOT_ADMIN_IDS`. La misma clave y la allowlist deben estar configuradas en el deployment Convex.
+- Convex solo se selecciona al establecer explícitamente `STORAGE_BACKEND=convex`; no se activa automáticamente.
+- Mantener SQLite y Appwrite intactos como respaldo temporal. No borrar tablas, truncar datos ni ejecutar operaciones de limpieza remota.
+- Antes de habilitar Convex, verificar en el dashboard que el deployment de desarrollo es el correcto y sus tablas están vacías; ejecutar todas las pruebas Python y Convex; comprobar cifrado local y los flujos de apuestas, administración y finanzas.
+- No ejecutar `npx convex deploy` ni cambiar un entorno de producción como parte de esta fase.
+
+### Configuración de prueba (solo después de aprobar las suites)
+
+En una copia privada de `.env`, completar `CONVEX_SITE_URL`, `BOT_API_SECRET` y `BOT_ADMIN_IDS`. Mantener `STORAGE_BACKEND=sqlite` hasta confirmar el deployment vacío y la aprobación explícita para la prueba controlada. Para volver atrás, establecer `STORAGE_BACKEND=sqlite`; no se modifica ni elimina la base SQLite.

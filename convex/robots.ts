@@ -290,3 +290,21 @@ export const getGlobalRanking = internalQuery({
       a.name.localeCompare(b.name) || a.robot_id - b.robot_id);
   },
 });
+
+
+export const listAll = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const [robots, users] = await Promise.all([
+      ctx.db.query("robots").collect(), ctx.db.query("users").collect(),
+    ]);
+    const owners = new Map(users.map(user => [user.telegram_id, user]));
+    return robots.sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id).map(robot => {
+      const owner = owners.get(robot.owner_telegram_id);
+      return {
+        ...robot, first_name: owner?.first_name, display_name: owner?.display_name,
+        username: owner?.username,
+      };
+    });
+  },
+});

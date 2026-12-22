@@ -346,3 +346,29 @@ python -m unittest discover -s tests -v
 ```
 
 Esta entrega continúa siendo una capa de consultas del cliente HTTP. No conecta Convex al bot ni cambia `STORAGE_BACKEND`; SQLite y Appwrite permanecen como backends operativos.
+
+
+### Décima entrega: clasificación y estadísticas de competencias
+
+Se añadieron consultas privadas de solo lectura:
+
+- `GET /bot/leaderboards/users?limit=10`: clasificación por victorias. Solo considera apuestas liquidadas (`won` y `lost`), excluye usuarios bloqueados y devuelve victorias, derrotas, total liquidado y porcentaje de victorias. Orden determinista: más victorias, mayor porcentaje, menos derrotas y finalmente ID de usuario.
+- `GET /bot/competitions/stats?competition_id=...`: devuelve estado de la competencia, robots inscritos, combates totales, finalizados, en vivo, programados y resultados registrados.
+
+El cliente Python incorpora `get_user_leaderboard(limit=10)` y `get_competition_stats(competition_id)`.
+
+**Clasificación de robots por victorias pendiente:** el esquema actual relaciona robots con inscripciones de competencia, pero los combates solo guardan un título textual y no guardan los IDs de los dos robots participantes. Por eso no es posible atribuir victorias de forma fiable. La solución correcta será añadir relaciones explícitas `robot_a_id` y `robot_b_id` a los combates y completar una migración compatible antes de publicar ese ranking. No se infieren IDs a partir de nombres.
+
+Validación local:
+
+```powershell
+git pull origin convexMigration
+npx convex dev
+npm run typecheck
+npm run test:convex
+python -m py_compile bot/convex_client.py tests/test_convex_client.py
+python -m unittest tests.test_convex_client -v
+python -m unittest discover -s tests -v
+```
+
+Esta entrega no conecta Convex al bot ni cambia `STORAGE_BACKEND`.

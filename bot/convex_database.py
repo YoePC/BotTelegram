@@ -47,8 +47,13 @@ class ConvexDatabase(ConvexHTTPClient):
             raise
 
     async def set_user_display_name(self, telegram_id: int, display_name: str):
-        result = await super().set_display_name(telegram_id, display_name)
-        return bool(result.get("updated"))
+        try:
+            result = await super().set_display_name(telegram_id, display_name)
+            return bool(result.get("updated"))
+        except ConvexAPIError as error:
+            if error.status == 404:
+                return False
+            raise
 
     async def set_user_banned(self, telegram_id: int, banned: bool):
         try:
@@ -94,7 +99,12 @@ class ConvexDatabase(ConvexHTTPClient):
         return await super().register_competition_robot(competition_id, robot_id, owner_telegram_id)
 
     async def get_competition_standings(self, competition_id: int):
-        rows = await super().get_competition_robot_leaderboard(competition_id, limit=100)
+        try:
+            rows = await super().get_competition_robot_leaderboard(competition_id, limit=100)
+        except ConvexAPIError as error:
+            if error.status == 404:
+                return []
+            raise
         return [{**row, "points": int(row.get("wins", 0)) * 3} for row in (rows or [])]
 
     async def set_competition_status(self, competition_id: int, status: str, admin_id: int):
@@ -203,8 +213,13 @@ class ConvexDatabase(ConvexHTTPClient):
         return int(result["method_id"])
 
     async def set_payment_method_active(self, method_id: int, active: bool, admin_id: int):
-        result = await super().set_payment_method_active(method_id, active, admin_id)
-        return bool(result.get("updated"))
+        try:
+            result = await super().set_payment_method_active(method_id, active, admin_id)
+            return bool(result.get("updated"))
+        except ConvexAPIError as error:
+            if error.status == 404:
+                return False
+            raise
 
     async def create_deposit_request(self, user_id: int, payment_method_id: int,
                                      currency: str, amount_minor: int, reference: str):

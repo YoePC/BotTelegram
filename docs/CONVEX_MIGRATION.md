@@ -10,7 +10,7 @@ Esta rama prepara el backend destino, pero **todavía no cambia el almacenamient
 - No se debe configurar `STORAGE_BACKEND=convex` todavía.
 - `convex/schema.ts` es el esquema inicial de destino; debe validarse con Convex CLI antes de cualquier importación.
 - `convex/health.ts` ofrece una consulta pública no sensible para comprobar el despliegue.
-- `convex/users.ts` y `convex/robots.ts` contienen operaciones internas de dominio.
+- `convex/users.ts`, `convex/robots.ts` y `convex/competitions.ts` contienen operaciones internas de dominio.
 - `convex/http.ts` expone rutas HTTP privadas para el bot; todas exigen `Authorization: Bearer <BOT_API_SECRET>`.
 - Las rutas administrativas también validan `admin_id` contra `BOT_ADMIN_IDS`, configurado como variable del deployment Convex.
 
@@ -55,6 +55,10 @@ Convex no declara índices únicos como restricción de esquema. Las mutations d
 
 #### Primera entrega: usuarios y robots
 
+#### Segunda entrega: competencias e inscripciones
+
+Se añadieron operaciones para crear competencias, consultar/listar competencias, cambiar estado con auditoría, inscribir robots propios y listar robots inscritos. Los estados compatibles con el bot actual son `registration`, `active`, `finished` y `cancelled`. La inscripción solo se admite mientras la competencia esté en `registration` y el robot pertenezca al usuario.
+
 Se añadieron estas rutas privadas (todas requieren `Authorization: Bearer <BOT_API_SECRET>`):
 
 | Método | Ruta | Operación |
@@ -64,6 +68,12 @@ Se añadieron estas rutas privadas (todas requieren `Authorization: Bearer <BOT_
 | POST | `/bot/users/display-name` | Cambia nombre público |
 | POST | `/bot/admin/users/ban` | Bloquea/desbloquea; valida `admin_id` contra `BOT_ADMIN_IDS` y escribe auditoría |
 | POST | `/bot/robots/create` | Crea robot; impide nombre duplicado por propietario |
+| GET | `/bot/competitions/list?include_finished=false` | Lista competencias visibles; con `true` incluye finalizadas/canceladas |
+| GET | `/bot/competitions/get?competition_id=...` | Consulta competencia |
+| POST | `/bot/admin/competitions/create` | Crea competencia en estado `registration`; exige administrador configurado |
+| POST | `/bot/admin/competitions/status` | Cambia estado con auditoría; exige administrador configurado |
+| POST | `/bot/competitions/register-robot` | Inscribe un robot propio mientras hay registro abierto |
+| GET | `/bot/competitions/robots?competition_id=...` | Lista robots inscritos con datos públicos del propietario |
 | GET | `/bot/robots/list?owner_telegram_id=...` | Lista robots del propietario |
 | GET | `/bot/robots/get?robot_id=...` | Consulta robot por ID heredado |
 

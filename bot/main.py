@@ -1321,25 +1321,25 @@ async def run_user_bot(settings, db) -> None:
         ]
         if not destinations:
             await callback.message.answer(
-                "No tienes destinos activos. Registra una cuenta bancaria o Zelle en «Mis destinos de cobro» antes de solicitar un retiro."
+                "🔒 Aún no tienes un destino de retiro activo.\n\nPrimero registra una cuenta bancaria o Zelle desde «Mi perfil» → «Mis destinos de cobro»."
             )
             await callback.answer()
             return
-        lines = ["💸 SOLICITAR RETIRO", "", "Selecciona el destino. Solo puedes retirar fondos monetarios acreditados tras verificar un depósito."]
+        lines = ["💸 SOLICITAR RETIRO", "━━━━━━━━━━━━━━━━━━━━", "Elige dónde recibir el pago.", "", "SALDO DISPONIBLE"]
         rows = []
         for item in destinations:
             balance = await db.get_cash_balance(callback.from_user.id, item["currency"])
             available = int(balance["available_minor"])
             lines.append(
-                f"{item['currency']}: disponible {available // 100}.{available % 100:02d}"
+                f"• {item['currency']}: {available // 100}.{available % 100:02d}"
             )
             if available > 0:
                 rows.append([InlineKeyboardButton(
-                    text=f"#{item['id']} · {item['masked_details']} · {item['currency']}",
+                    text=f"{'💵 Zelle' if item['kind'] == 'zelle' else '🏦 Banco'} · {item['masked_details']} · {item['currency']}",
                     callback_data=f"cash:dest:{item['id']}",
                 )])
         if not rows:
-            lines.extend(["", "No tienes saldo monetario disponible para retirar."])
+            lines.extend(["", "📭 No tienes saldo monetario disponible para retirar.", "Los puntos virtuales de apuestas no se pueden retirar."])
         rows.append([InlineKeyboardButton(text="⬅️ Volver al perfil", callback_data="profile:back")])
         await callback.message.answer("\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
         await callback.answer()
@@ -1373,11 +1373,12 @@ async def run_user_bot(settings, db) -> None:
             "currency": destination["currency"],
         }
         await callback.message.answer(
-            f"Destino: {destination['masked_details']} · {destination['currency']}\n"
-            f"Disponible: {available // 100}.{available % 100:02d} {destination['currency']}\n\n"
-            "Escribe el importe que deseas retirar (ejemplo: 25.50). "
-            "El importe quedará reservado mientras el administrador revisa la solicitud. "
-            "Escribe /cancelar para salir."
+            f"💸 CONFIRMAR IMPORTE\n━━━━━━━━━━━━━━━━━━━━\n"
+            f"Destino: {destination['masked_details']}\n"
+            f"Saldo disponible: {available // 100}.{available % 100:02d} {destination['currency']}\n\n"
+            "Escribe cuánto deseas retirar.\nEjemplo: 25.50\n\n"
+            "El importe se reservará al enviar la solicitud. Un administrador revisará y realizará el pago externamente.\n\n"
+            "Para cancelar, escribe /cancelar."
         )
         await callback.answer()
 
@@ -1398,11 +1399,11 @@ async def run_user_bot(settings, db) -> None:
                 raise InvalidOperation
             amount_minor = int(minor)
         except (InvalidOperation, ValueError):
-            await message.answer("Importe no válido. Escribe una cantidad positiva con máximo dos decimales, por ejemplo 25.50, o /cancelar.")
+            await message.answer("⚠️ Importe no válido. Usa una cantidad mayor que cero y hasta dos decimales (ejemplo: 25.50). Escribe /cancelar para salir.")
             return
         draft = withdraw_drafts[user_id]
         if amount_minor > int(draft["available_minor"]):
-            await message.answer("El importe supera tu saldo disponible. Escribe una cantidad menor o /cancelar.")
+            await message.answer("⚠️ Ese importe supera tu saldo disponible. Indica una cantidad menor o escribe /cancelar.")
             return
         try:
             request_id = await db.create_payout_request(
@@ -1415,11 +1416,13 @@ async def run_user_bot(settings, db) -> None:
         currency = str(draft["currency"])
         withdraw_drafts.pop(user_id, None)
         await message.answer(
-            f"✅ Solicitud de retiro #{request_id} creada por "
-            f"{amount_minor // 100}.{amount_minor % 100:02d} {currency}.\n"
-            "El importe quedó reservado y no está disponible para otras operaciones. "
-            "Un administrador revisará la solicitud y realizará la transferencia externamente. "
-            "El retiro no se considera pagado hasta que se registre su referencia externa."
+            f"✅ RETIRO SOLICITADO\n━━━━━━━━━━━━━━━━━━━━\n"
+            f"Solicitud: #{request_id}\n"
+            f"Importe: {amount_minor // 100}.{amount_minor % 100:02d} {currency}\n"
+            "Estado: Pendiente de revisión\n\n"
+            "El importe quedó reservado y ya no está disponible para otras operaciones.\n"
+            "El administrador revisará la solicitud y realizará la transferencia externamente. "
+            "El retiro solo figurará como pagado cuando se registre la referencia de la operación."
         )
 
     @dp.callback_query(F.data == "profile:payouts")
@@ -1428,20 +1431,21 @@ async def run_user_bot(settings, db) -> None:
             await callback.answer()
             return
         items = await db.list_user_payout_destinations(callback.from_user.id)
-        lines = ["💳 MIS DESTINOS DE COBRO"]
+        lines = ["💳 MIS DESTINOS DE COBRO", "━━━━━━━━━━━━━━━━━━━━"]
         if not items:
-            lines.append("Todavía no has registrado destinos.")
+            lines.append("📭 No has registrado cuentas todavía.\nAñade una cuenta bancaria o Zelle para poder solicitar retiros.")
         for item in items:
             state = "Activo" if item["is_active"] else "Inactivo"
             lines.append(
-                f"\n#{item['id']} · {'Zelle' if item['kind'] == 'zelle' else 'Cuenta bancaria'}"
-                f"\nTitular: {item['holder_name']} · {item['currency']}"
-                f"\nDestino: {item['masked_details']} · {state}"
+                f"\n{'💵 ZELLE' if item['kind'] == 'zelle' else '🏦 CUENTA BANCARIA'} · {item['currency']}"
+                f"\nTitular: {item['holder_name']}"
+                f"\nDestino: {item['masked_details']}"
+                f"\nEstado: {'🟢 Activo' if item['is_active'] else '⚪ Inactivo'}"
             )
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="➕ Añadir cuenta bancaria", callback_data="payout:add:bank_account")],
             [InlineKeyboardButton(text="➕ Añadir Zelle", callback_data="payout:add:zelle")],
-            *[[InlineKeyboardButton(text=f"Desactivar #{item['id']}", callback_data=f"payout:disable:{item['id']}")] for item in items if item["is_active"]],
+            *[[InlineKeyboardButton(text=f"⏸ Desactivar destino #{item['id']}", callback_data=f"payout:disable:{item['id']}")] for item in items if item["is_active"]],
             [InlineKeyboardButton(text="⬅️ Volver al perfil", callback_data="profile:back")],
         ])
         await callback.message.answer("\n".join(lines), reply_markup=keyboard)
@@ -1458,11 +1462,12 @@ async def run_user_bot(settings, db) -> None:
             return
         username = f"@{user['username']}" if user["username"] else "No configurado"
         await callback.message.answer(
-            "👤 TU PERFIL\n"
+            "👤 MI PERFIL\n━━━━━━━━━━━━━━━━━━━━\n"
             f"Nombre público: {user['display_name'] or 'Sin configurar'}\n"
-            f"Nombre de Telegram: {user['first_name']}\n"
+            f"Telegram: {user['first_name']}\n"
             f"Usuario: {username}\n"
-            f"ID: {user['telegram_id']}",
+            f"ID: {user['telegram_id']}\n\n"
+            "Administra tus destinos de cobro o solicita un retiro.",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="✏️ Cambiar mi nombre", callback_data="profile:rename")],
                 [InlineKeyboardButton(text="💳 Mis destinos de cobro", callback_data="profile:payouts")],
@@ -1481,7 +1486,11 @@ async def run_user_bot(settings, db) -> None:
             await callback.answer("Tipo no válido.", show_alert=True)
             return
         payout_drafts[callback.from_user.id] = {"kind": kind, "step": "holder"}
-        await callback.message.answer("Escribe el nombre completo del titular de la cuenta o Zelle (2 a 100 caracteres).")
+        await callback.message.answer(
+            "➕ REGISTRAR DESTINO · PASO 1 DE 3\n\n"
+            "Escribe el nombre completo del titular (2 a 100 caracteres).\n"
+            "Debe coincidir con el titular de la cuenta.\n\nEscribe /cancelar para salir."
+        )
         await callback.answer()
 
     @dp.callback_query(F.data.startswith("payout:disable:"))
@@ -1505,7 +1514,7 @@ async def run_user_bot(settings, db) -> None:
         value = message.text.strip()
         if value.startswith("/cancelar"):
             payout_drafts.pop(user_id, None)
-            await message.answer("Registro cancelado.")
+            await message.answer("❎ Registro cancelado. No se guardaron cambios.")
             return
         step = draft["step"]
         if step == "holder":
@@ -1515,10 +1524,10 @@ async def run_user_bot(settings, db) -> None:
             draft["holder_name"] = value
             if draft["kind"] == "zelle":
                 draft["step"] = "contact"
-                await message.answer("Escribe el correo electrónico o teléfono asociado a Zelle. Zelle solo admite USD.")
+                await message.answer("➕ PASO 2 DE 2 · ZELLE\n\nEscribe el correo electrónico o teléfono asociado a Zelle. Zelle solo admite USD.\n\nEscribe /cancelar para salir.")
             else:
                 draft["step"] = "bank"
-                await message.answer("Escribe el nombre del banco.")
+                await message.answer("➕ PASO 2 DE 4 · CUENTA BANCARIA\n\nEscribe el nombre del banco.\n\nEscribe /cancelar para salir.")
             return
         if step == "bank":
             if not 2 <= len(value) <= 100:
@@ -1526,12 +1535,12 @@ async def run_user_bot(settings, db) -> None:
                 return
             draft["bank_name"] = value
             draft["step"] = "account"
-            await message.answer("Escribe el número de cuenta bancaria (5 a 34 caracteres alfanuméricos). No envíes tarjeta, CVV, PIN ni contraseñas.")
+            await message.answer("➕ PASO 3 DE 4 · CUENTA BANCARIA\n\nEscribe el número de cuenta (5 a 34 caracteres alfanuméricos).\nNunca envíes números de tarjeta, CVV, PIN ni contraseñas.\n\nEscribe /cancelar para salir.")
             return
         if step == "account":
             draft["account_number"] = value
             draft["step"] = "currency"
-            await message.answer("Escribe la moneda de la cuenta: USD, DOP o CUP.")
+            await message.answer("➕ PASO 4 DE 4 · CUENTA BANCARIA\n\nEscribe la moneda de la cuenta: USD, DOP o CUP.\n\nEscribe /cancelar para salir.")
             return
         if step == "contact":
             draft["zelle_contact"] = value
@@ -1554,9 +1563,9 @@ async def run_user_bot(settings, db) -> None:
             return
         payout_drafts.pop(user_id, None)
         await message.answer(
-            f"✅ Destino #{destination_id} guardado de forma cifrada. "
-            "En tu perfil solo se mostrará una versión enmascarada. "
-            "Este registro no crea saldo ni solicita un retiro."
+            f"✅ DESTINO REGISTRADO\n━━━━━━━━━━━━━━━━━━━━\nRegistro: #{destination_id}\n\n"
+            "Tus datos se guardaron cifrados y en tu perfil se mostrará una versión enmascarada.\n"
+            "Registrar una cuenta no crea saldo ni genera un retiro."
         )
 
     @dp.message(F.text == "👤 Mi perfil")
@@ -1574,11 +1583,12 @@ async def run_user_bot(settings, db) -> None:
             [InlineKeyboardButton(text="💸 Solicitar retiro", callback_data="cash:withdraw")]
         ])
         await message.answer(
-            "👤 TU PERFIL\n"
+            "👤 MI PERFIL\n━━━━━━━━━━━━━━━━━━━━\n"
             f"Nombre público: {display_name}\n"
-            f"Nombre de Telegram: {user['first_name']}\n"
+            f"Telegram: {user['first_name']}\n"
             f"Usuario: {username}\n"
-            f"ID: {user['telegram_id']}",
+            f"ID: {user['telegram_id']}\n\n"
+            "Gestiona tus datos de cobro y consulta las opciones de retiro desde aquí.",
             reply_markup=keyboard,
         )
 

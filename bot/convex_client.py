@@ -219,7 +219,7 @@ class ConvexHTTPClient:
                                     recipient_details: str, admin_id: int):
         """Cifra localmente los datos del receptor antes de enviarlos a Convex."""
         import re
-        if re.search(r"(?<!\\d)(?:\\d[ -]?){13,19}(?!\\d)", instructions):
+        if re.search(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)", instructions):
             raise ValueError("No incluyas números completos de tarjetas en las instrucciones.")
         from bot.payment_security import encrypt_payment_details
         protected = encrypt_payment_details(recipient_details)
@@ -268,16 +268,16 @@ class ConvexHTTPClient:
             if currency != "USD":
                 raise ValueError("Zelle solo admite USD.")
             contact = zelle_contact.strip()
-            if not (re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", contact) or re.fullmatch(r"\\+?[0-9() .-]{7,20}", contact)):
+            if not (re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", contact) or re.fullmatch(r"\+?[0-9() .-]{7,20}", contact)):
                 raise ValueError("Escribe un correo o teléfono Zelle válido.")
             details = {"zelle_contact": contact}
             if "@" in contact:
                 local, domain = contact.split("@", 1)
                 masked = (local[:1] + "***@" + domain) if local else "***@" + domain
             else:
-                masked = "***" + re.sub(r"\\D", "", contact)[-4:]
+                masked = "***" + re.sub(r"\D", "", contact)[-4:]
         else:
-            account = re.sub(r"[\\s-]", "", account_number)
+            account = re.sub(r"[\s-]", "", account_number)
             if not bank_name.strip() or not re.fullmatch(r"[A-Za-z0-9]{5,34}", account):
                 raise ValueError("Banco o número de cuenta no válido.")
             details = {"bank_name": bank_name.strip()[:100], "account_number": account}

@@ -43,6 +43,8 @@ SCHEMA: dict[str, list[tuple[str, str, bool, int | None]]] = {
         ("created_by", "bigint", True, None),
         ("created_at", "varchar", False, 32),
         ("competition_id", "bigint", False, None),
+        ("robot_a_id", "bigint", False, None),
+        ("robot_b_id", "bigint", False, None),
     ],
     "streams": [
         ("id", "bigint", True, None),
@@ -59,6 +61,7 @@ SCHEMA: dict[str, list[tuple[str, str, bool, int | None]]] = {
         ("details", "text", True, None),
         ("published_by", "bigint", True, None),
         ("created_at", "varchar", False, 32),
+        ("winner_robot_id", "bigint", False, None),
     ],
     "audit_logs": [
         ("id", "bigint", True, None),

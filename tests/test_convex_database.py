@@ -1,4 +1,6 @@
+import ast
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from bot.convex_database import ConvexDatabase
@@ -131,6 +133,39 @@ class ConvexDatabaseCompatibilityTests(unittest.IsolatedAsyncioTestCase):
             "/bot/bets/market", "/bot/bets/user", "/bot/results/list",
             "/bot/payment-methods/list",
         ])
+
+    def test_adapter_covers_every_database_method_used_by_bot_handlers(self):
+        root = Path(__file__).resolve().parents[1]
+        handler_files = (root / "bot" / "main.py", root / "bot" / "admin.py")
+        called_methods = set()
+
+        class DatabaseCallVisitor(ast.NodeVisitor):
+            def visit_Call(self, node):
+                if (
+                    isinstance(node.func, ast.Attribute)
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "db"
+                ):
+                    called_methods.add(node.func.attr)
+                self.generic_visit(node)
+
+        for path in handler_files:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            DatabaseCallVisitor().visit(tree)
+
+        missing = sorted(
+            name for name in called_methods
+            if not hasattr(ConvexDatabase, name)
+        )
+        self.assertEqual(missing, [])
+
+    def test_main_keeps_convex_out_of_active_storage_selection(self):
+        root = Path(__file__).resolve().parents[1]
+        main_source = (root / "bot" / "main.py").read_text(encoding="utf-8")
+        config_source = (root / "bot" / "config.py").read_text(encoding="utf-8")
+        self.assertNotIn("ConvexDatabase", main_source)
+        self.assertIn('storage_backend=os.getenv("STORAGE_BACKEND", "sqlite")', config_source)
+        self.assertIn('STORAGE_BACKEND debe ser \'sqlite\' o \'appwrite\'', main_source)
 
     async def test_initialize_is_noop_and_does_not_select_backend(self):
         db = FakeConvexDatabase()

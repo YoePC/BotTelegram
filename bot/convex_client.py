@@ -399,3 +399,21 @@ class ConvexHTTPClient:
             "request_id": request_id, "admin_id": admin_id, "action": action,
             "note": note, "payment_reference": payment_reference,
         })
+
+    async def list_users(self, admin_id: int, limit: int = 10, offset: int = 0,
+                         banned_only: bool | None = None):
+        return await self.request("GET", "/bot/admin/users/list", params={
+            "admin_id": admin_id, "limit": limit, "offset": offset,
+            "banned_only": banned_only,
+        })
+
+    async def search_users(self, admin_id: int, term: str, limit: int = 10):
+        return await self.request("GET", "/bot/admin/users/search", params={
+            "admin_id": admin_id, "term": term, "limit": limit,
+        })
+
+    async def count_users(self, admin_id: int, banned_only: bool | None = None):
+        result = await self.request("GET", "/bot/admin/users/count", params={
+            "admin_id": admin_id, "banned_only": banned_only,
+        })
+        return int(result["count"])

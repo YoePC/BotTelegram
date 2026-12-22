@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from scripts.preflight_convex_migration import (
-    TABLES, normalize_appwrite_rows, read_appwrite_store, read_sqlite, validate_data,
+    TABLES, compare_snapshots, normalize_appwrite_rows, read_appwrite_store, read_sqlite, validate_data,
 )
 
 
@@ -71,6 +71,38 @@ class ConvexPreflightTests(unittest.TestCase):
             "robots": [{"id": 9, "owner_telegram_id": 1001}],
             "competition_robots": links,
         })["status"], "PASS")
+
+
+    def test_compares_sources_without_exposing_business_values(self):
+        sqlite_data = self.empty_data()
+        appwrite_data = self.empty_data()
+        sqlite_data["users"] = [{"telegram_id": 123456, "username": "private-user"}]
+        appwrite_data["users"] = [{"telegram_id": 654321, "username": "other-private-user"}]
+        sqlite_data["matches"] = [{"id": 7, "title": "Private title", "status": "scheduled"}]
+        appwrite_data["matches"] = [{"id": 7, "title": "Different private title", "status": "scheduled"}]
+
+        report = compare_snapshots(sqlite_data, appwrite_data)
+        self.assertEqual(report["status"], "FAIL")
+        self.assertTrue(report["read_only"])
+        self.assertFalse(report["sensitive_values_included"])
+        self.assertEqual(report["tables"]["users"]["missing_in_appwrite"], 1)
+        self.assertEqual(report["tables"]["users"]["missing_in_sqlite"], 1)
+        self.assertEqual(report["tables"]["matches"]["changed_records"], 1)
+        self.assertEqual(report["tables"]["matches"]["changed_fields"], {"title": 1})
+        serialized = str(report)
+        self.assertNotIn("private-user", serialized)
+        self.assertNotIn("Private title", serialized)
+        self.assertNotIn("123456", serialized)
+        self.assertEqual(len(report["tables"]["users"]["samples"]["missing_in_appwrite"][0]), 12)
+
+    def test_identical_snapshots_pass_and_ignore_appwrite_row_metadata(self):
+        sqlite_data = self.empty_data()
+        appwrite_data = self.empty_data()
+        sqlite_data["users"] = [{"telegram_id": 42, "is_banned": 0, "username": None}]
+        appwrite_data["users"] = [{"telegram_id": 42, "is_banned": False, "_row_id": "42"}]
+        report = compare_snapshots(sqlite_data, appwrite_data)
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(report["tables"]["users"]["changed_records"], 0)
 
     def test_appwrite_preflight_uses_only_read_operations(self):
         class ReadOnlyStore:

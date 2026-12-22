@@ -399,6 +399,8 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             "/comisiones — consultar comisiones\n"
             "/metodos — gestionar métodos de pago\n"
             "/depositos — revisar solicitudes de depósito\n"
+            "/retiros — revisar solicitudes de retiro\n"
+            "/pagar_retiro ID | REFERENCIA — registrar transferencia ya realizada\n"
             "/buscar_usuario ID, nombre o @usuario — buscar usuarios\n"
             "/cancelar — cancelar un proceso en curso"
         )

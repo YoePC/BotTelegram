@@ -782,4 +782,48 @@ http.route({
   }),
 });
 
+
+http.route({
+  path: "/bot/financial-history/list", method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const p = new URL(request.url).searchParams;
+      return json(await ctx.runQuery(internal.finance.listFinancialHistory, {
+        user_id: Number(p.get("user_id")), kind: p.get("kind") ?? undefined,
+        status: p.get("status") ?? undefined, currency: p.get("currency") ?? undefined,
+        limit: p.has("limit") ? Number(p.get("limit")) : undefined,
+        offset: p.has("offset") ? Number(p.get("offset")) : undefined,
+      }));
+    } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+http.route({
+  path: "/bot/financial-history/get", method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const p = new URL(request.url).searchParams;
+      const row = await ctx.runQuery(internal.finance.getFinancialHistoryItem, {
+        user_id: Number(p.get("user_id")), kind: String(p.get("kind") ?? ""),
+        request_id: Number(p.get("request_id")),
+      });
+      return row ? json(row) : json({ error: "not_found" }, 404);
+    } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+http.route({
+  path: "/bot/admin/financial-history/search", method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    const p = new URL(request.url).searchParams, adminId = Number(p.get("admin_id"));
+    if (!configuredAdmin(adminId)) return json({ error: "forbidden" }, 403);
+    try {
+      return json(await ctx.runQuery(internal.finance.searchFinancialHistory, {
+        query: String(p.get("query") ?? ""), limit: p.has("limit") ? Number(p.get("limit")) : undefined,
+      }));
+    } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+
 export default http;

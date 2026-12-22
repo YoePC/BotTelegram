@@ -14,6 +14,10 @@ Esta rama prepara el backend destino, pero **todavía no cambia el almacenamient
 - `convex/http.ts` expone rutas HTTP privadas para el bot; todas exigen `Authorization: Bearer <BOT_API_SECRET>`.
 - Las rutas administrativas también validan `admin_id` contra `BOT_ADMIN_IDS`, configurado como variable del deployment Convex.
 
+## Runbook de corte y reversión
+
+El procedimiento operativo detallado para respaldos, congelación de escrituras, importación idempotente, reconciliación, corte y reversión está en [docs/CONVEX_CUTOVER_RUNBOOK.md](./CONVEX_CUTOVER_RUNBOOK.md). Es una guía, no un importador ejecutable. No se ha aprobado ni ejecutado la migración de datos reales.
+
 ## Arquitectura objetivo
 
 El bot Telegram continúa en Python/aiogram. El backend de datos será Convex:

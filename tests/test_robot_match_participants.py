@@ -25,6 +25,10 @@ class SQLiteRobotMatchParticipantTests(unittest.TestCase):
                 self.assertEqual(match["robot_a_id"], robot_a)
                 self.assertEqual(match["robot_b_id"], robot_b)
 
+                self.assertEqual(
+                    await db.publish_result(match_id, "Robot B", "", 9001),
+                    "winner_robot_required",
+                )
                 result = await db.publish_result(
                     match_id, "Robot B", "", 9001, winner_robot_id=robot_b,
                 )

@@ -35,7 +35,7 @@ export const create = internalMutation({
     const id = (last?.id ?? 0) + 1;
     await ctx.db.insert("competitions", {
       id, name, description, starts_at: args.starts_at, ends_at: args.ends_at,
-      status: "scheduled", created_by: args.created_by, created_at: now(),
+      status: "registration", created_by: args.created_by, created_at: now(),
     });
     return id;
   },
@@ -47,7 +47,7 @@ export const list = internalQuery({
     const rows = await ctx.db.query("competitions").collect();
     const visible = args.include_finished
       ? rows
-      : rows.filter((row) => !["finished", "completed", "cancelled"].includes(row.status));
+      : rows.filter((row) => !["finished", "cancelled"].includes(row.status));
     return visible.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
   },
 });
@@ -68,7 +68,7 @@ export const registerRobot = internalMutation({
   handler: async (ctx, args) => {
     const competition = await ctx.db.query("competitions")
       .withIndex("by_legacy_id", (q) => q.eq("id", args.competition_id)).unique();
-    if (!competition || competition.status !== "scheduled") {
+    if (!competition || competition.status !== "registration") {
       throw new Error("La competencia no existe o ya no admite inscripciones.");
     }
     if (Date.parse(competition.starts_at) <= Date.now()) {

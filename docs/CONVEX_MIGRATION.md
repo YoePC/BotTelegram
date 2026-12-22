@@ -59,6 +59,10 @@ Convex no declara índices únicos como restricción de esquema. Las mutations d
 
 Se añadieron operaciones para crear competencias, consultar/listar competencias, cambiar estado con auditoría, inscribir robots propios y listar robots inscritos. Los estados compatibles con el bot actual son `registration`, `active`, `finished` y `cancelled`. La inscripción solo se admite mientras la competencia esté en `registration` y el robot pertenezca al usuario.
 
+#### Tercera entrega: combates, transmisiones y resultados
+
+Se añadieron `convex/matches.ts` y rutas privadas para crear/listar combates, consultar el estado para apuestas, listar combates de una competencia, iniciar combates, añadir/listar transmisiones y publicar resultados. Crear, iniciar, agregar transmisión y publicar resultado exige administrador configurado en `BOT_ADMIN_IDS`. Al iniciar un combate, las apuestas sin rival se reembolsan y se cierran. Publicar resultado valida el ganador contra el título "A vs B", devuelve apuestas sin rival o todas las apuestas en empate/cancelación, liquida parejas emparejadas con la regla existente (premio 1.9x y comisión 0.1x), actualiza los estados y registra resultado/auditoría dentro de una sola mutation. Un resultado ya publicado no puede aplicarse otra vez.
+
 Se añadieron estas rutas privadas (todas requieren `Authorization: Bearer <BOT_API_SECRET>`):
 
 | Método | Ruta | Operación |
@@ -74,6 +78,14 @@ Se añadieron estas rutas privadas (todas requieren `Authorization: Bearer <BOT_
 | POST | `/bot/admin/competitions/status` | Cambia estado con auditoría; exige administrador configurado |
 | POST | `/bot/competitions/register-robot` | Inscribe un robot propio mientras hay registro abierto |
 | GET | `/bot/competitions/robots?competition_id=...` | Lista robots inscritos con datos públicos del propietario |
+| POST | `/bot/admin/matches/create` | Crea combate programado; exige administrador configurado |
+| GET | `/bot/matches/list?limit=10&include_all=false` | Lista combates; por defecto solo programados y en vivo |
+| GET | `/bot/competitions/matches?competition_id=...` | Lista combates de una competencia con resultado |
+| GET | `/bot/matches/get-for-betting?match_id=...` | Consulta estado/fecha del combate y estado de competencia |
+| POST | `/bot/admin/matches/start` | Inicia combate y reembolsa apuestas sin rival; exige administrador |
+| POST | `/bot/admin/matches/result` | Publica y liquida resultado de forma atómica; exige administrador |
+| POST | `/bot/admin/matches/streams/add` | Añade transmisión HTTP(S); exige administrador |
+| GET | `/bot/matches/streams?limit=10` | Lista transmisiones con título del combate |
 | GET | `/bot/robots/list?owner_telegram_id=...` | Lista robots del propietario |
 | GET | `/bot/robots/get?robot_id=...` | Consulta robot por ID heredado |
 

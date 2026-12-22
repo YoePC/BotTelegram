@@ -187,7 +187,7 @@ describe("leaderboards and competition statistics", () => {
     await expect(t.mutation(internal.matches.create, {
       ...base, robot_a_id: robotId,
     })).rejects.toThrow("Debes indicar ambos robots participantes");
-    expect(await t.mutation(internal.matches.create, {
+    await expect(t.mutation(internal.matches.create, {
       ...base, robot_a_id: robotId, robot_b_id: robotId,
     })).rejects.toThrow("Los dos participantes deben ser robots distintos");
   });

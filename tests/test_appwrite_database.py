@@ -493,6 +493,67 @@ class AppwriteDatabaseTests(unittest.TestCase):
             self.assertEqual(len(await self.db.search_financial_history("909")), 2)
         asyncio.run(run())
 
+
+    def test_appwrite_concurrent_payouts_cannot_overreserve_and_rejection_is_safe(self):
+        async def run():
+            await self.db.register_user(808, "cash_concurrent", "Cash Concurrent")
+            method = await self.db.create_payment_method(
+                "Transfer", "transferencia", "USD", "Pay", "Owner", "account", 9001
+            )
+            deposit = await self.db.create_deposit_request(808, method, "USD", 10000, "APPWRITE-CONCURRENT")
+            self.assertTrue(await self.db.review_deposit_request(deposit, "verified", 9001))
+            destination = await self.db.create_payout_destination(
+                808, "zelle", "USD", "Cash Concurrent", zelle_contact="concurrent@example.com"
+            )
+
+            async def request():
+                try:
+                    return await self.db.create_payout_request(808, destination, 7000)
+                except ValueError:
+                    return None
+
+            results = await asyncio.gather(request(), request())
+            self.assertEqual(sum(value is not None for value in results), 1)
+            self.assertEqual(await self.db.get_cash_balance(808, "USD"), {
+                "balance_minor": 10000, "reserved_minor": 7000, "available_minor": 3000,
+            })
+
+            payout_id = next(value for value in results if value is not None)
+            account = self.store.tables["cash_accounts"]["1"]
+            account["reserved_minor"] = 0
+            self.assertFalse(await self.db.review_payout_request(payout_id, 9001, "rejected"))
+            payout = await self.db._one("payout_requests", "id", payout_id)
+            self.assertEqual(payout["status"], "pending_review")
+            releases = [
+                row for row in self.store.tables["cash_ledger"].values()
+                if row.get("idempotency_key") == f"payout_release:{payout_id}"
+            ]
+            self.assertEqual(releases, [])
+
+        asyncio.run(run())
+
+    def test_appwrite_concurrent_deposit_review_credits_once(self):
+        async def run():
+            await self.db.register_user(809, "cash_deposit_race", "Cash Deposit Race")
+            method = await self.db.create_payment_method(
+                "Transfer", "transferencia", "USD", "Pay", "Owner", "account", 9001
+            )
+            deposit = await self.db.create_deposit_request(809, method, "USD", 12500, "APPWRITE-DEPOSIT-RACE")
+            results = await asyncio.gather(
+                self.db.review_deposit_request(deposit, "verified", 9001),
+                self.db.review_deposit_request(deposit, "verified", 9002),
+            )
+            self.assertEqual(sorted(results), [False, True])
+            self.assertEqual(await self.db.get_cash_balance(809, "USD"), {
+                "balance_minor": 12500, "reserved_minor": 0, "available_minor": 12500,
+            })
+            credits = [
+                row for row in self.store.tables["cash_ledger"].values()
+                if row.get("idempotency_key") == f"deposit:{deposit}"
+            ]
+            self.assertEqual(len(credits), 1)
+
+
 class BettingTimeTests(unittest.TestCase):
     def test_only_future_scheduled_times_accept_bets(self):
         from datetime import datetime

@@ -19,6 +19,8 @@ class FakeConvexDatabase(ConvexDatabase):
             return {"status": "ok", "refunded": 2}
         if path.endswith("/result"):
             return {"status": "ok"}
+        if path.endswith("/streams/add"):
+            return {"added": True}
         if path.endswith("/ban"):
             return {"updated": True}
         if path.endswith("/commissions"):

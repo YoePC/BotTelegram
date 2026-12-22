@@ -221,3 +221,55 @@ npm run typecheck
 ```
 
 El siguiente trabajo es completar las funciones Convex de pagos/finanzas y luego implementar un adaptador que satisfaga toda la interfaz usada por ambos bots antes de habilitar cualquier selección de backend.
+
+
+### Sexta entrega: primera capa financiera en Convex
+
+Se añadieron convex/finance.ts, convex/finance.test.ts y rutas HTTP privadas para:
+- Crear/listar/activar métodos de pago.
+- Registrar depósitos pendientes y revisarlos como verificados/rechazados.
+- Crear/listar/desactivar destinos bancarios o Zelle.
+- Consultar saldo monetario disponible.
+- Crear retiros con reserva atómica, aprobarlos, rechazarlos liberando la reserva y marcarlos pagados con referencia externa.
+- Registrar auditoría administrativa al revisar depósitos/retiros y al consultar el snapshot de un retiro.
+
+Los importes se mantienen como enteros en unidades menores. El ledger utiliza claves de idempotencia por depósito/retiro. Las tablas de puntos virtuales y dinero real siguen separadas.
+
+**Protección de datos:** las rutas de Convex reciben los campos sensibles ya cifrados por la capa Python con el formato Fernet existente (PAYMENT_DATA_ENCRYPTION_KEY). Convex conserva el texto cifrado y no tiene la clave. Los listados normales de destinos eliminan el campo cifrado y muestran únicamente masked_details. La ruta administrativa de detalle de retiro devuelve el snapshot cifrado para que el servicio Python autorizado lo descifre después de registrar auditoría. No enviar datos bancarios en claro a estas rutas.
+
+Rutas nuevas:
+| Método | Ruta | Uso |
+|---|---|---|
+| GET | /bot/payment-methods/list?active_only=true | Métodos disponibles sin material cifrado |
+| POST | /bot/admin/payment-methods/create | Crea método; exige administrador |
+| POST | /bot/admin/payment-methods/toggle | Activa/desactiva método; exige administrador |
+| POST | /bot/deposits/create | Registra depósito pendiente |
+| GET | /bot/admin/deposits/list?admin_id=... | Lista depósitos; exige administrador |
+| POST | /bot/admin/deposits/review | Verifica/rechaza depósito; exige administrador |
+| POST | /bot/payout-destinations/create | Guarda destino con datos cifrados |
+| GET | /bot/payout-destinations/list?user_id=... | Lista destinos propios enmascarados |
+| POST | /bot/payout-destinations/deactivate | Desactiva destino propio sin retiros pendientes |
+| GET | /bot/cash/balance?user_id=...&currency=USD | Consulta balance, reservado y disponible |
+| POST | /bot/payouts/create | Solicita retiro y reserva saldo |
+| GET | /bot/admin/payouts/list?admin_id=... | Lista retiros; exige administrador |
+| GET | /bot/admin/payouts/get?admin_id=...&request_id=... | Consulta snapshot cifrado y registra acceso |
+| POST | /bot/admin/payouts/review | Aprueba/rechaza/confirma pago externo; exige administrador |
+
+El cliente Python tiene ahora métodos de transporte para estas rutas, pero no se ha conectado al bot. La capa financiera aún no constituye un adaptador completo: faltan historial financiero, búsqueda administrativa, listado administrativo de destinos con datos descifrados bajo auditoría y reconciliación de todas las operaciones contra SQLite/Appwrite. Tampoco se debe considerar terminado el manejo de cifrado hasta validar que el adaptador Python aplique encrypt_payment_details/decrypt_payment_details correctamente en cada flujo.
+
+Pruebas añadidas:
+- Verificación de depósito acredita una sola vez y rechaza referencias duplicadas.
+- Retiro reserva saldo; no se puede marcar pagado sin aprobación; el pago confirmado descuenta saldo y reserva una sola vez.
+- Rechazar retiro libera la reserva.
+- Los listados de destinos no revelan el campo cifrado ni datos de otros usuarios.
+
+Ejecutar localmente:
+
+```powershell
+git pull origin convexMigration
+npm run test:convex
+npm run typecheck
+python -m unittest discover -s tests -v
+```
+
+No cambiar STORAGE_BACKEND, no ejecutar importaciones y no probar con dinero real. Esta entrega requiere validar primero las pruebas automáticas y luego completar las operaciones financieras restantes.

@@ -162,7 +162,7 @@ SCHEMA: dict[str, list[tuple[str, str, bool, int | None]]] = {
     "payout_requests": [
         ("id", "bigint", True, None), ("user_id", "bigint", True, None),
         ("destination_id", "bigint", True, None), ("currency", "varchar", True, 3),
-        ("amount_minor", "bigint", True, None), ("destination_snapshot", "varchar", True, 8192),
+        ("amount_minor", "bigint", True, None), ("destination_snapshot", "text", True, None),
         ("status", "varchar", True, 24), ("requested_at", "varchar", True, 40),
         ("reviewed_by", "bigint", False, None), ("reviewed_at", "varchar", False, 40),
         ("review_note", "varchar", True, 1000), ("paid_by", "bigint", False, None),

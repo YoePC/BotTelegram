@@ -9,6 +9,9 @@ from bot.betting_time import is_betting_time_open
 from bot.payment_security import encrypt_payment_details, decrypt_payment_details
 
 
+MAX_SAFE_MONEY = 9_007_199_254_740_991
+
+
 class Database:
     def __init__(self, path: Path):
         self.path = path
@@ -1353,7 +1356,7 @@ class Database:
         amount_minor: int, reference: str,
     ) -> int:
         currency = currency.upper()
-        if currency not in {"USD", "DOP", "CUP"} or amount_minor <= 0:
+        if currency not in {"USD", "DOP", "CUP"} or isinstance(amount_minor, bool) or not isinstance(amount_minor, int) or not 0 < amount_minor <= MAX_SAFE_MONEY:
             raise ValueError("Moneda o importe no válido.")
         reference = reference.strip()
         if not reference or len(reference) > 160:
@@ -1417,8 +1420,17 @@ class Database:
                 if not existing:
                     account = await (await db.execute("SELECT * FROM cash_accounts WHERE user_id = ? AND currency = ?", (request["user_id"], request["currency"]))).fetchone()
                     if account:
-                        await db.execute("UPDATE cash_accounts SET balance_minor = balance_minor + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (request["amount_minor"], account["id"]))
+                        balance = int(account["balance_minor"])
+                        reserved = int(account["reserved_minor"])
+                        next_balance = balance + int(request["amount_minor"])
+                        if not 0 <= balance <= MAX_SAFE_MONEY or not 0 <= reserved <= balance or next_balance > MAX_SAFE_MONEY:
+                            await db.rollback()
+                            raise ValueError("Saldo monetario inconsistente.")
+                        await db.execute("UPDATE cash_accounts SET balance_minor = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (next_balance, account["id"]))
                     else:
+                        if not 0 < int(request["amount_minor"]) <= MAX_SAFE_MONEY:
+                            await db.rollback()
+                            raise ValueError("Importe monetario fuera de rango.")
                         await db.execute("INSERT INTO cash_accounts (user_id, currency, balance_minor) VALUES (?, ?, ?)", (request["user_id"], request["currency"], request["amount_minor"]))
                     await db.execute("INSERT INTO cash_ledger (user_id,currency,amount_minor,kind,reference_type,reference_id,idempotency_key) VALUES (?,?,?,?,?,?,?)", (request["user_id"],request["currency"],request["amount_minor"],"deposit_credit","deposit",request_id,key))
             await db.execute(
@@ -1487,23 +1499,31 @@ class Database:
             row = await (await db.execute("SELECT balance_minor, reserved_minor FROM cash_accounts WHERE user_id=? AND currency=?", (user_id, currency))).fetchone()
             balance = int(row["balance_minor"]) if row else 0
             reserved = int(row["reserved_minor"]) if row else 0
+            if not 0 <= balance <= MAX_SAFE_MONEY or not 0 <= reserved <= balance:
+                raise ValueError("Saldo monetario inconsistente.")
             return {"balance_minor": balance, "reserved_minor": reserved, "available_minor": balance-reserved}
 
     async def create_payout_request(self, user_id: int, destination_id: int, amount_minor: int) -> int:
-        if isinstance(amount_minor, bool) or not isinstance(amount_minor, int) or amount_minor <= 0:
-            raise ValueError("El importe debe ser un entero positivo en unidades menores.")
+        if isinstance(amount_minor, bool) or not isinstance(amount_minor, int) or not 0 < amount_minor <= MAX_SAFE_MONEY:
+            raise ValueError("El importe debe ser un entero positivo dentro del rango seguro.")
         async with self.connect() as db:
             await db.execute("BEGIN IMMEDIATE")
             dest = await (await db.execute("SELECT * FROM payout_destinations WHERE id=? AND user_id=? AND is_active=1", (destination_id,user_id))).fetchone()
             if not dest:
                 await db.rollback(); raise ValueError("Destino no disponible.")
             account = await (await db.execute("SELECT * FROM cash_accounts WHERE user_id=? AND currency=?", (user_id,dest["currency"]))).fetchone()
-            if not account or account["balance_minor"]-account["reserved_minor"] < amount_minor:
+            if not account:
+                await db.rollback(); raise ValueError("Saldo disponible insuficiente.")
+            balance, reserved = int(account["balance_minor"]), int(account["reserved_minor"])
+            next_reserved = reserved + amount_minor
+            if not 0 <= balance <= MAX_SAFE_MONEY or not 0 <= reserved <= balance or next_reserved > MAX_SAFE_MONEY:
+                await db.rollback(); raise ValueError("Saldo monetario inconsistente.")
+            if balance-reserved < amount_minor:
                 await db.rollback(); raise ValueError("Saldo disponible insuficiente.")
             snapshot = {"kind":dest["kind"],"currency":dest["currency"],"holder_name":dest["holder_name"],"details":decrypt_payment_details(dest["details"])}
             cursor = await db.execute("INSERT INTO payout_requests (user_id,destination_id,currency,amount_minor,destination_snapshot) VALUES (?,?,?,?,?)", (user_id,destination_id,dest["currency"],amount_minor,encrypt_payment_details(__import__("json").dumps(snapshot, ensure_ascii=False))))
             ident=int(cursor.lastrowid)
-            await db.execute("UPDATE cash_accounts SET reserved_minor=reserved_minor+?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (amount_minor,account["id"]))
+            await db.execute("UPDATE cash_accounts SET reserved_minor=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (next_reserved,account["id"]))
             await db.execute("INSERT INTO cash_ledger (user_id,currency,amount_minor,kind,reference_type,reference_id,idempotency_key) VALUES (?,?,?,?,?,?,?)", (user_id,dest["currency"],-amount_minor,"payout_reserve","payout",ident,f"payout_reserve:{ident}"))
             await db.commit()
             return ident

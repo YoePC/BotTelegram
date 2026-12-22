@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from scripts.preflight_convex_migration import (
-    TABLES, read_appwrite_store, read_sqlite, validate_data,
+    TABLES, normalize_appwrite_rows, read_appwrite_store, read_sqlite, validate_data,
 )
 
 
@@ -51,6 +51,24 @@ class ConvexPreflightTests(unittest.TestCase):
         }]
         report = validate_data(data)
         self.assertIn("deposit_credit_count_mismatch", {i["code"] for i in report["issues"]})
+
+    def test_normalizes_appwrite_numeric_ids_and_technical_row_ids(self):
+        users = normalize_appwrite_rows("users", [{"_row_id": "1001", "username": "u"}])
+        matches = normalize_appwrite_rows("matches", [{"_row_id": "42", "id": "42", "created_by": "1001"}])
+        links = normalize_appwrite_rows("competition_robots", [
+            {"_row_id": "7_9", "registered_at": "now"}
+        ])
+        self.assertEqual(users[0]["telegram_id"], 1001)
+        self.assertEqual(matches[0]["id"], 42)
+        self.assertEqual(matches[0]["created_by"], 1001)
+        self.assertEqual(links[0]["competition_id"], 7)
+        self.assertEqual(links[0]["robot_id"], 9)
+        self.assertEqual(validate_data({
+            **self.empty_data(),
+            "users": users,
+            "matches": matches,
+            "competition_robots": links,
+        })["status"], "PASS")
 
     def test_appwrite_preflight_uses_only_read_operations(self):
         class ReadOnlyStore:

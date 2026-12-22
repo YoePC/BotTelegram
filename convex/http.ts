@@ -550,4 +550,21 @@ http.route({
   }),
 });
 
+
+http.route({
+  path: "/bot/wallet/recharge",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const body = await readJson(request);
+      return json(await ctx.runMutation(internal.bets.claimRecharge, {
+        telegram_id: Number(body.telegram_id),
+      }));
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
 export default http;

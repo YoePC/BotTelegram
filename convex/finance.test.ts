@@ -1,0 +1,116 @@
+/// <reference types="vite/client" />
+
+import { convexTest } from "convex-test";
+import { describe, expect, it } from "vitest";
+import { internal } from "./_generated/api";
+import schema from "./schema";
+
+const modules = import.meta.glob("./**/*.ts");
+
+describe("Convex cash finance workflows", () => {
+  it("credits a verified deposit once and rejects duplicate references", async () => {
+    const t = convexTest(schema, modules);
+    const methodId = await t.mutation(internal.finance.createPaymentMethod, {
+      name: "Transferencia USD", kind: "transferencia", currency: "USD",
+      instructions: "Transfiere y conserva el comprobante.", recipient_label: "Cuenta",
+      recipient_details_encrypted: "fernet:encrypted-recipient", admin_id: 9001,
+    });
+    const requestId = await t.mutation(internal.finance.createDepositRequest, {
+      user_id: 101, payment_method_id: methodId, currency: "USD",
+      amount_minor: 1250, reference: "REF-1001",
+    });
+    await expect(t.mutation(internal.finance.createDepositRequest, {
+      user_id: 102, payment_method_id: methodId, currency: "USD",
+      amount_minor: 1250, reference: "REF-1001",
+    })).rejects.toThrow(/referencia ya fue utilizada/);
+
+    expect(await t.mutation(internal.finance.reviewDepositRequest, {
+      request_id: requestId, status: "verified", admin_id: 9001,
+    })).toBe(true);
+    expect(await t.mutation(internal.finance.reviewDepositRequest, {
+      request_id: requestId, status: "verified", admin_id: 9001,
+    })).toBe(false);
+
+    expect(await t.query(internal.finance.getCashBalance, { user_id: 101, currency: "USD" }))
+      .toEqual({ balance_minor: 1250, reserved_minor: 0, available_minor: 1250 });
+    const ledger = await t.run(ctx => ctx.db.query("cash_ledger").collect());
+    expect(ledger).toHaveLength(1);
+    expect(ledger[0]).toMatchObject({ kind: "deposit_credit", amount_minor: 1250, idempotency_key: `deposit:${requestId}` });
+  });
+
+  it("reserves a payout, requires approval, and only debits after paid confirmation", async () => {
+    const t = convexTest(schema, modules);
+    const destinationId = await t.mutation(internal.finance.createPayoutDestination, {
+      user_id: 202, kind: "zelle", currency: "USD", holder_name: "Titular Prueba",
+      encrypted_details: "fernet:encrypted-zelle", masked_details: "***@example.com",
+    });
+    await t.run(async ctx => {
+      await ctx.db.insert("cash_accounts", {
+        id: 1, user_id: 202, currency: "USD", balance_minor: 10000,
+        reserved_minor: 0, updated_at: new Date().toISOString(),
+      });
+    });
+    const payoutId = await t.mutation(internal.finance.createPayoutRequest, {
+      user_id: 202, destination_id: destinationId, amount_minor: 3500,
+      encrypted_snapshot: "fernet:encrypted-snapshot",
+    });
+    expect(await t.query(internal.finance.getCashBalance, { user_id: 202, currency: "USD" }))
+      .toEqual({ balance_minor: 10000, reserved_minor: 3500, available_minor: 6500 });
+
+    expect(await t.mutation(internal.finance.reviewPayoutRequest, {
+      request_id: payoutId, admin_id: 9001, action: "paid", payment_reference: "BANK-REF",
+    })).toBe(false);
+    expect(await t.mutation(internal.finance.reviewPayoutRequest, {
+      request_id: payoutId, admin_id: 9001, action: "approved",
+    })).toBe(true);
+    expect(await t.mutation(internal.finance.reviewPayoutRequest, {
+      request_id: payoutId, admin_id: 9001, action: "paid", payment_reference: "BANK-REF",
+    })).toBe(true);
+    expect(await t.mutation(internal.finance.reviewPayoutRequest, {
+      request_id: payoutId, admin_id: 9001, action: "paid", payment_reference: "BANK-REF",
+    })).toBe(false);
+
+    expect(await t.query(internal.finance.getCashBalance, { user_id: 202, currency: "USD" }))
+      .toEqual({ balance_minor: 6500, reserved_minor: 0, available_minor: 6500 });
+    const ledger = await t.run(ctx => ctx.db.query("cash_ledger").collect());
+    expect(ledger.map(x => x.kind).sort()).toEqual(["payout_paid", "payout_reserve"]);
+  });
+
+  it("releases reserved funds when an administrator rejects a payout", async () => {
+    const t = convexTest(schema, modules);
+    const destinationId = await t.mutation(internal.finance.createPayoutDestination, {
+      user_id: 303, kind: "bank_account", currency: "DOP", holder_name: "Titular",
+      encrypted_details: "fernet:bank", masked_details: "Banco ····1234",
+    });
+    await t.run(async ctx => {
+      await ctx.db.insert("cash_accounts", {
+        id: 1, user_id: 303, currency: "DOP", balance_minor: 50000,
+        reserved_minor: 0, updated_at: new Date().toISOString(),
+      });
+    });
+    const id = await t.mutation(internal.finance.createPayoutRequest, {
+      user_id: 303, destination_id: destinationId, amount_minor: 12000,
+      encrypted_snapshot: "fernet:snapshot",
+    });
+    expect(await t.mutation(internal.finance.reviewPayoutRequest, {
+      request_id: id, admin_id: 9001, action: "rejected", note: "Revisión",
+    })).toBe(true);
+    expect(await t.query(internal.finance.getCashBalance, { user_id: 303, currency: "DOP" }))
+      .toEqual({ balance_minor: 50000, reserved_minor: 0, available_minor: 50000 });
+    const ledger = await t.run(ctx => ctx.db.query("cash_ledger").collect());
+    expect(ledger.map(x => x.kind).sort()).toEqual(["payout_release", "payout_reserve"]);
+  });
+
+  it("does not expose encrypted payout destination data in a user's destination list", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.finance.createPayoutDestination, {
+      user_id: 404, kind: "zelle", currency: "USD", holder_name: "Titular",
+      encrypted_details: "fernet:private-contact", masked_details: "***@example.com",
+    });
+    const rows = await t.query(internal.finance.listUserPayoutDestinations, { user_id: 404 });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).not.toHaveProperty("details");
+    expect(rows[0]).toHaveProperty("masked_details", "***@example.com");
+    expect(await t.query(internal.finance.listUserPayoutDestinations, { user_id: 405 })).toHaveLength(0);
+  });
+});

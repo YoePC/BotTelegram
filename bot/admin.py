@@ -729,7 +729,19 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if not match:
             await callback.answer("Tope no encontrado.", show_alert=True)
             return
-        await callback.message.edit_text(f"🏁 {match['title']}\nPaís: {match['game']}\nEstado: {match['status']}")
+        participant_lines = ""
+        if match.get("robot_a_id") and match.get("robot_b_id"):
+            robot_a = await db.get_robot_profile(int(match["robot_a_id"]))
+            robot_b = await db.get_robot_profile(int(match["robot_b_id"]))
+            if robot_a and robot_b:
+                participant_lines = (
+                    f"\nRobot A: #{match['robot_a_id']} · {robot_a['robot']['name']}"
+                    f"\nRobot B: #{match['robot_b_id']} · {robot_b['robot']['name']}"
+                )
+        await callback.message.edit_text(
+            f"🏁 {match['title']}\nPaís: {match['game']}\nEstado: {match['status']}"
+            f"{participant_lines}"
+        )
         await callback.answer()
 
     async def start_match_wizard(message: Message) -> None:

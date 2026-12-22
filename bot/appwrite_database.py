@@ -21,6 +21,9 @@ from bot.betting_time import is_betting_time_open
 from bot.payment_security import encrypt_payment_details, decrypt_payment_details
 
 
+MAX_SAFE_MONEY = 9_007_199_254_740_991
+
+
 TABLES = (
     "users", "matches", "streams", "results", "audit_logs", "competitions",
     "robots", "competition_robots", "wallets", "bets",
@@ -932,10 +935,13 @@ class AppwriteDatabase:
                         account = accounts[0]
                         balance = int(account.get("balance_minor", 0))
                         reserved = int(account.get("reserved_minor", 0))
-                        if balance < 0 or reserved < 0 or reserved > balance:
+                        next_balance = balance + int(request["amount_minor"])
+                        if not 0 <= balance <= MAX_SAFE_MONEY or not 0 <= reserved <= balance or not 0 < int(request["amount_minor"]) <= MAX_SAFE_MONEY or next_balance > MAX_SAFE_MONEY:
                             raise RuntimeError("La cuenta monetaria tiene un saldo reservado inconsistente.")
-                        await self._update("cash_accounts", account, {"balance_minor": balance + int(request["amount_minor"]), "updated_at": _now()}, tx)
+                        await self._update("cash_accounts", account, {"balance_minor": next_balance, "updated_at": _now()}, tx)
                     else:
+                        if not 0 < int(request["amount_minor"]) <= MAX_SAFE_MONEY:
+                            raise RuntimeError("Importe monetario fuera de rango.")
                         ident = await self._next_id("cash_accounts", tx)
                         await self._insert("cash_accounts", {"id": ident, "user_id": int(request["user_id"]), "currency": request["currency"], "balance_minor": int(request["amount_minor"]), "reserved_minor": 0, "updated_at": _now()}, tx)
                     ledger_id = await self._next_id("cash_ledger", tx)
@@ -1003,11 +1009,15 @@ class AppwriteDatabase:
         if currency not in {"USD", "DOP", "CUP"}: raise ValueError("Moneda no válida.")
         rows = await self._query_rows("cash_accounts", {"user_id": user_id, "currency": currency})
         row = rows[0] if rows else {}
+        if len(rows) > 1:
+            raise RuntimeError("Hay cuentas monetarias duplicadas para el usuario y moneda.")
         balance, reserved = int(row.get("balance_minor", 0)), int(row.get("reserved_minor", 0))
+        if not 0 <= balance <= MAX_SAFE_MONEY or not 0 <= reserved <= balance:
+            raise RuntimeError("La cuenta monetaria tiene un saldo reservado inconsistente.")
         return {"balance_minor": balance, "reserved_minor": reserved, "available_minor": balance-reserved}
 
     async def create_payout_request(self, user_id: int, destination_id: int, amount_minor: int) -> int:
-        if isinstance(amount_minor, bool) or not isinstance(amount_minor, int) or amount_minor <= 0: raise ValueError("El importe debe ser un entero positivo en unidades menores.")
+        if isinstance(amount_minor, bool) or not isinstance(amount_minor, int) or not 0 < amount_minor <= MAX_SAFE_MONEY: raise ValueError("El importe debe ser un entero positivo dentro del rango seguro.")
         async with self._transaction() as tx:
             dest = await self._one("payout_destinations", "id", destination_id, tx)
             if not dest or int(dest.get("user_id", -1)) != user_id or not dest.get("is_active"): raise ValueError("Destino no disponible.")
@@ -1017,7 +1027,8 @@ class AppwriteDatabase:
             account = accounts[0]
             balance = int(account.get("balance_minor", 0))
             reserved = int(account.get("reserved_minor", 0))
-            if balance < 0 or reserved < 0 or reserved > balance:
+            next_reserved = reserved + amount_minor
+            if not 0 <= balance <= MAX_SAFE_MONEY or not 0 <= reserved <= balance or next_reserved > MAX_SAFE_MONEY:
                 raise RuntimeError("La cuenta monetaria tiene un saldo reservado inconsistente.")
             if balance - reserved < amount_minor:
                 raise ValueError("Saldo disponible insuficiente.")
@@ -1025,7 +1036,7 @@ class AppwriteDatabase:
             snapshot={"kind":dest["kind"],"currency":dest["currency"],"holder_name":dest["holder_name"],"details":decrypt_payment_details(dest["details"])}
             ident=await self._next_id("payout_requests",tx)
             await self._insert("payout_requests", {"id":ident,"user_id":user_id,"destination_id":destination_id,"currency":dest["currency"],"amount_minor":amount_minor,"destination_snapshot":encrypt_payment_details(json.dumps(snapshot,ensure_ascii=False)),"status":"pending_review","requested_at":_now(),"reviewed_by":None,"reviewed_at":None,"review_note":"","paid_by":None,"paid_at":None,"payment_reference":""},tx)
-            await self._update("cash_accounts",account,{"reserved_minor":int(account["reserved_minor"])+amount_minor,"updated_at":_now()},tx)
+            await self._update("cash_accounts",account,{"reserved_minor":next_reserved,"updated_at":_now()},tx)
             lid=await self._next_id("cash_ledger",tx)
             await self._insert("cash_ledger",{"id":lid,"user_id":user_id,"currency":dest["currency"],"amount_minor":-amount_minor,"kind":"payout_reserve","reference_type":"payout","reference_id":ident,"idempotency_key":f"payout_reserve:{ident}","created_at":_now()},tx)
         return ident
@@ -1070,7 +1081,7 @@ class AppwriteDatabase:
             amount = int(req["amount_minor"])
             balance = int(account.get("balance_minor", 0))
             reserved = int(account.get("reserved_minor", 0))
-            if amount <= 0 or balance < 0 or reserved < 0 or reserved > balance:
+            if amount <= 0 or amount > MAX_SAFE_MONEY or not 0 <= balance <= MAX_SAFE_MONEY or not 0 <= reserved <= balance:
                 return False
             if action=="approved":
                 if req["status"]!="pending_review" or int(account.get("reserved_minor", 0)) < amount: return False

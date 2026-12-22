@@ -1005,4 +1005,82 @@ http.route({
   }),
 });
 
+
+http.route({
+  path: "/bot/robots/profile", method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const id = Number(new URL(request.url).searchParams.get("robot_id"));
+      if (!Number.isSafeInteger(id) || id <= 0) return json({ error: "invalid_robot_id" }, 400);
+      const row = await ctx.runQuery(internal.robots.getProfile, { robot_id: id });
+      return row ? json(row) : json({ error: "not_found" }, 404);
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/leaderboards/global", method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      return json(await ctx.runQuery(internal.robots.getGlobalRanking, {}));
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/admin/payout-destinations/list", method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    const p = new URL(request.url).searchParams;
+    if (!configuredAdmin(Number(p.get("admin_id")))) return json({ error: "forbidden" }, 403);
+    try {
+      return json(await ctx.runQuery(internal.finance.listPayoutDestinationsForAdmin, {
+        limit: p.has("limit") ? Number(p.get("limit")) : undefined,
+      }));
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/admin/payout-destinations/get", method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    const p = new URL(request.url).searchParams, adminId = Number(p.get("admin_id"));
+    if (!configuredAdmin(adminId)) return json({ error: "forbidden" }, 403);
+    try {
+      const row = await ctx.runQuery(internal.finance.getPayoutDestinationForAdmin, {
+        destination_id: Number(p.get("destination_id")),
+      });
+      return row ? json(row) : json({ error: "not_found" }, 404);
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/admin/payout-destinations/audit", method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const body = await readJson(request), adminId = Number(body.admin_id);
+      if (!configuredAdmin(adminId)) return json({ error: "forbidden" }, 403);
+      const audited = await ctx.runMutation(internal.finance.auditPayoutDestinationAccess, {
+        destination_id: Number(body.destination_id), admin_id: adminId,
+      });
+      return audited ? json({ audited: true }) : json({ error: "not_found" }, 404);
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
 export default http;

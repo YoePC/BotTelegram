@@ -423,4 +423,131 @@ http.route({
   }),
 });
 
+
+http.route({
+  path: "/bot/wallet/get",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const telegramId = Number(new URL(request.url).searchParams.get("telegram_id"));
+      const wallet = await ctx.runQuery(internal.bets.getWallet, { telegram_id: telegramId });
+      return wallet ? json(wallet) : json({ error: "wallet_not_found" }, 404);
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/bets/place",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const body = await readJson(request);
+      const result = await ctx.runMutation(internal.bets.placeBet, {
+        match_id: Number(body.match_id), user_id: Number(body.user_id),
+        side: String(body.side ?? ""), amount: Number(body.amount),
+      });
+      return json(result, result.status === "waiting" ? 201 : 200);
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/bets/raise",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const body = await readJson(request);
+      return json(await ctx.runMutation(internal.bets.raiseBet, {
+        bet_id: Number(body.bet_id), user_id: Number(body.user_id),
+        new_amount: Number(body.new_amount),
+      }));
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/bets/open",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const matchId = Number(new URL(request.url).searchParams.get("match_id"));
+      return json(await ctx.runQuery(internal.bets.listOpenBets, { match_id: matchId }));
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/bets/accept",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const body = await readJson(request);
+      return json(await ctx.runMutation(internal.bets.acceptBet, {
+        bet_id: Number(body.bet_id), user_id: Number(body.user_id),
+      }));
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/bets/market",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const matchId = Number(new URL(request.url).searchParams.get("match_id"));
+      return json(await ctx.runQuery(internal.bets.getMarket, { match_id: matchId }));
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/bets/user",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const params = new URL(request.url).searchParams;
+      return json(await ctx.runQuery(internal.bets.listUserBets, {
+        user_id: Number(params.get("user_id")),
+        limit: params.has("limit") ? Number(params.get("limit")) : undefined,
+      }));
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/admin/bets/commissions",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    const adminId = Number(new URL(request.url).searchParams.get("admin_id"));
+    if (!configuredAdmin(adminId)) return json({ error: "forbidden" }, 403);
+    try {
+      return json(await ctx.runQuery(internal.bets.getCommissions, {}));
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
 export default http;

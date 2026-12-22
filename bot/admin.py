@@ -840,6 +840,84 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             return
     
     
+    async def show_match_robot_picker(callback: CallbackQuery, side: str) -> None:
+        draft = admin_match_drafts.get(callback.from_user.id)
+        if not draft:
+            await callback.answer("No hay una creación de Tope pendiente.", show_alert=True)
+            return
+        if draft.get("competition_id") is not None:
+            robots = await db.list_competition_robots(draft["competition_id"])
+        else:
+            robots = await db.list_robots()
+        if side == "B":
+            robots = [robot for robot in robots if int(robot["id"]) != int(draft["robot_a_id"])]
+        rows = [
+            [InlineKeyboardButton(
+                text=f"🐓 #{robot['id']} · {str(robot['name'])[:35]}",
+                callback_data=f"adminmatchrobot:{side}:{robot['id']}",
+            )]
+            for robot in robots[:40]
+        ]
+        if not robots:
+            rows.append([InlineKeyboardButton(
+                text="Continuar sin IDs (modo histórico)",
+                callback_data="adminmatchlegacy",
+            )])
+        rows.append([InlineKeyboardButton(text="❌ Cancelar", callback_data="admincreatecancel")])
+        label = "A" if side == "A" else "B"
+        await callback.message.edit_text(
+            f"🐓 Selecciona el robot {label} del combate.\n"
+            "En competencias solo aparecen robots inscritos.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        )
+
+    async def finish_match_creation(callback: CallbackQuery, robot_a_id=None, robot_b_id=None) -> None:
+        draft = admin_match_drafts.get(callback.from_user.id)
+        if not draft:
+            await callback.answer("No hay una creación de Tope pendiente.", show_alert=True)
+            return
+        title = draft["title"]
+        if robot_a_id is not None and robot_b_id is not None:
+            robot_a = await db.get_robot_profile(robot_a_id)
+            robot_b = await db.get_robot_profile(robot_b_id)
+            if not robot_a or not robot_b:
+                await callback.answer("Uno de los robots ya no existe.", show_alert=True)
+                return
+            title = f"{robot_a['robot']['name']} vs {robot_b['robot']['name']}"
+        competition_id = draft.get("competition_id")
+        result = await db.create_match(
+            title, draft["game"], draft["scheduled_at"], callback.from_user.id,
+            competition_id, robot_a_id, robot_b_id,
+        )
+        if result in ("competition_not_found", "competition_inactive", "robot_not_found",
+                      "robots_not_registered", "invalid_participants"):
+            messages = {
+                "competition_not_found": "La competencia ya no existe.",
+                "competition_inactive": "La competencia ya no acepta Topes.",
+                "robot_not_found": "Uno de los robots ya no existe.",
+                "robots_not_registered": "Ambos robots deben estar inscritos en la competencia.",
+                "invalid_participants": "Selecciona dos robots diferentes.",
+            }
+            await callback.answer(messages[result], show_alert=True)
+            return
+        admin_match_drafts.pop(callback.from_user.id, None)
+        competition_note = "\n📌 Sin competencia asociada"
+        if competition_id is not None:
+            competition = await db.get_competition(competition_id)
+            competition_note = f"\n🏆 Competencia: {competition['name']}" if competition else ""
+        participants_note = (
+            f"\n🐓 Robot A: #{robot_a_id}\n🐓 Robot B: #{robot_b_id}"
+            if robot_a_id is not None else "\n⚠️ Combate histórico: sin IDs de participantes"
+        )
+        await callback.message.edit_text(
+            f"✅ ¡Tope creado correctamente!\n\n"
+            f"🐓 {title}\n🌎 País: {draft['game']}\n📅 Fecha: {draft['scheduled_at']}"
+            f"{competition_note}{participants_note}\n\n"
+            "El Tope ya aparece en la lista de Topes.",
+            reply_markup=admin_keyboard(),
+        )
+        await callback.answer("Tope creado.")
+
     @dp.callback_query(F.data.startswith("adminmatchcomp:"))
     async def admin_finish_match_creation(callback: CallbackQuery) -> None:
         if not is_admin_callback(callback):
@@ -849,40 +927,51 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if not draft or draft.get("step") != "competition":
             await callback.answer("No hay una creación de Tope pendiente.", show_alert=True)
             return
-    
-        raw_competition_id = callback.data.split(":", 1)[1]
-        competition_id = None if raw_competition_id == "none" else int(raw_competition_id)
-        result = await db.create_match(
-            draft["title"], draft["game"], draft["scheduled_at"],
-            callback.from_user.id, competition_id
-        )
-        if result == "competition_not_found":
-            await callback.answer("La competencia ya no existe.", show_alert=True)
+        raw = callback.data.split(":", 1)[1]
+        competition_id = None if raw == "none" else parse_positive_callback_int(raw)
+        if raw != "none" and competition_id is None:
+            await callback.answer("Competencia no válida.", show_alert=True)
             return
-        if result == "competition_inactive":
-            await callback.answer("La competencia ya no acepta Topes.", show_alert=True)
+        draft["competition_id"] = competition_id
+        draft["step"] = "robot_a"
+        await show_match_robot_picker(callback, "A")
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("adminmatchrobot:"))
+    async def admin_select_match_robot(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
             return
-    
-        admin_match_drafts.pop(callback.from_user.id, None)
-        competition_note = (
-            f"\n🏆 Competencia: {draft.get('competition_name', '')}"
-            if competition_id is not None else "\n📌 Sin competencia asociada"
-        )
-        if competition_id is not None:
-            competition = await db.get_competition(competition_id)
-            competition_note = f"\n🏆 Competencia: {competition['name']}" if competition else ""
-        await callback.message.edit_text(
-            f"✅ ¡Tope creado correctamente!\n\n"
-            f"🐓 {draft['title']}\n"
-            f"🌎 País: {draft['game']}\n"
-            f"📅 Fecha: {draft['scheduled_at']}"
-            f"{competition_note}\n\n"
-            "El Tope ya aparece en la lista de Topes.",
-            reply_markup=admin_keyboard()
-        )
-        await callback.answer("Tope creado.")
-    
-    
+        try:
+            _, side, raw_id = callback.data.split(":")
+            robot_id = parse_positive_callback_int(raw_id)
+        except (ValueError, AttributeError):
+            robot_id = None
+            side = ""
+        draft = admin_match_drafts.get(callback.from_user.id)
+        expected = "robot_a" if side == "A" else "robot_b"
+        if not robot_id or not draft or draft.get("step") != expected:
+            await callback.answer("Selección no válida o proceso vencido.", show_alert=True)
+            return
+        if side == "A":
+            draft["robot_a_id"] = robot_id
+            draft["step"] = "robot_b"
+            await show_match_robot_picker(callback, "B")
+            await callback.answer("Robot A seleccionado.")
+            return
+        await finish_match_creation(callback, draft["robot_a_id"], robot_id)
+
+    @dp.callback_query(F.data == "adminmatchlegacy")
+    async def admin_create_legacy_match(callback: CallbackQuery) -> None:
+        if not is_admin_callback(callback):
+            await callback.answer("No autorizado.", show_alert=True)
+            return
+        draft = admin_match_drafts.get(callback.from_user.id)
+        if not draft or draft.get("step") not in ("robot_a", "robot_b"):
+            await callback.answer("No hay una creación pendiente.", show_alert=True)
+            return
+        await finish_match_creation(callback)
+
     @dp.callback_query(F.data.startswith("adminlive:"))
     async def admin_start_match(callback: CallbackQuery) -> None:
         if not is_admin_callback(callback):
@@ -908,14 +997,24 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if not match:
             await callback.answer("Tope no encontrado.", show_alert=True)
             return
-        parts = match["title"].split(" vs ")
-        if len(parts) != 2:
-            await callback.answer("El título debe tener formato Gallo A vs Gallo B.", show_alert=True)
-            return
+        if match.get("robot_a_id") and match.get("robot_b_id"):
+            robot_a = await db.get_robot_profile(int(match["robot_a_id"]))
+            robot_b = await db.get_robot_profile(int(match["robot_b_id"]))
+            if not robot_a or not robot_b:
+                await callback.answer("No se pudieron cargar los participantes.", show_alert=True)
+                return
+            labels = [robot_a["robot"]["name"], robot_b["robot"]["name"]]
+        else:
+            parts = re.split(r"\\s+vs\\.?\\s+", match["title"], maxsplit=1, flags=re.IGNORECASE)
+            if len(parts) != 2:
+                await callback.answer("El título debe tener formato Gallo A vs Gallo B.", show_alert=True)
+                return
+            labels = [part.strip() for part in parts]
         kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text=f"🏆 {parts[0]}", callback_data=f"adminwin:{match_id}:A")],
-            [InlineKeyboardButton(text=f"🏆 {parts[1]}", callback_data=f"adminwin:{match_id}:B")],
-            [InlineKeyboardButton(text="🤝 Empate / Cancelar", callback_data=f"adminwin:{match_id}:D")],
+            [InlineKeyboardButton(text=f"🏆 {labels[0]}", callback_data=f"adminwin:{match_id}:A")],
+            [InlineKeyboardButton(text=f"🏆 {labels[1]}", callback_data=f"adminwin:{match_id}:B")],
+            [InlineKeyboardButton(text="🤝 Empate", callback_data=f"adminwin:{match_id}:D")],
+            [InlineKeyboardButton(text="🚫 Cancelar combate", callback_data=f"adminwin:{match_id}:C")],
         ])
         await callback.message.edit_text(f"Selecciona el resultado de:\n{match['title']}", reply_markup=kb)
         await callback.answer()
@@ -932,9 +1031,23 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         if not match:
             await callback.answer("Tope no encontrado.", show_alert=True)
             return
-        parts = match["title"].split(" vs ")
-        winner = "Empate" if choice == "D" else parts[0 if choice == "A" else 1]
-        result = await db.publish_result(match_id, winner, "", callback.from_user.id)
+        winner_robot_id = None
+        if choice in ("D", "C"):
+            winner = "Empate" if choice == "D" else "Cancelado"
+        elif match.get("robot_a_id") and match.get("robot_b_id"):
+            winner_robot_id = int(match["robot_a_id"] if choice == "A" else match["robot_b_id"])
+            profile = await db.get_robot_profile(winner_robot_id)
+            if not profile:
+                await callback.answer("No se encontró el robot ganador.", show_alert=True)
+                return
+            winner = profile["robot"]["name"]
+        else:
+            parts = re.split(r"\\s+vs\\.?\\s+", match["title"], maxsplit=1, flags=re.IGNORECASE)
+            if len(parts) != 2:
+                await callback.answer("El título no permite identificar los participantes.", show_alert=True)
+                return
+            winner = parts[0 if choice == "A" else 1].strip()
+        result = await db.publish_result(match_id, winner, "", callback.from_user.id, winner_robot_id)
         if result == "ok":
             await callback.message.edit_text(f"🏁 Resultado publicado.\n{match['title']}\nResultado: {winner}")
         else:

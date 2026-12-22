@@ -931,8 +931,8 @@ class AppwriteDatabase:
         if value[:1].upper() in {"D", "R"} and value[1:].isascii() and value[1:].isdecimal():
             kind = "deposit" if value[0].upper() == "D" else "payout"
             table = "deposit_requests" if kind == "deposit" else "payout_requests"
-            rows = await self._query_rows(table, {"id": int(value[1:])})
-            return [{**rows[0], "kind": kind}] if rows else []
+            row = await self._one(table, "id", int(value[1:]))
+            return [{**row, "kind": kind}] if row else []
         if not value.isascii() or not value.isdecimal() or not 1 <= int(value) <= 9_223_372_036_854_775_807: return []
         user_id = int(value)
         deposits = [

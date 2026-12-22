@@ -1436,9 +1436,10 @@ class Database:
             )
             await db.commit()
         item = dict(row)
-        item["destination_snapshot"] = json.loads(
-            decrypt_payment_details(item["destination_snapshot"])
-        )
+        snapshot = json.loads(decrypt_payment_details(item["destination_snapshot"]))
+        if isinstance(snapshot.get("details"), str):
+            snapshot["details"] = json.loads(snapshot["details"])
+        item["destination_snapshot"] = snapshot
         return item
 
     async def review_payout_request(self, request_id: int, admin_id: int, action: str, note: str = "", payment_reference: str = "") -> bool:

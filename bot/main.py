@@ -1428,7 +1428,6 @@ async def run_user_bot(settings, db) -> None:
         if kind == "payout":
             if item.get("paid_at"): lines.append(f"Fecha de pago: {item['paid_at']}")
             if item.get("payment_reference"): lines.append(f"Referencia externa: {item['payment_reference']}")
-        if item.get("review_note"): lines.append(f"Nota administrativa: {item['review_note'][:500]}")
         lines.extend(["", "Este historial no incluye puntos de la billetera virtual."])
         await edit_message_if_changed(callback.message, "\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="⬅️ Volver al historial", callback_data=f"finance:history:{filter_kind}:{status}:{currency}:{offset}")],

@@ -1005,7 +1005,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
                 return
             labels = [robot_a["robot"]["name"], robot_b["robot"]["name"]]
         else:
-            parts = re.split(r"\\s+vs\\.?\\s+", match["title"], maxsplit=1, flags=re.IGNORECASE)
+            parts = re.split(r"\s+vs\.?\s+", match["title"], maxsplit=1, flags=re.IGNORECASE)
             if len(parts) != 2:
                 await callback.answer("El título debe tener formato Gallo A vs Gallo B.", show_alert=True)
                 return
@@ -1042,7 +1042,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
                 return
             winner = profile["robot"]["name"]
         else:
-            parts = re.split(r"\\s+vs\\.?\\s+", match["title"], maxsplit=1, flags=re.IGNORECASE)
+            parts = re.split(r"\s+vs\.?\s+", match["title"], maxsplit=1, flags=re.IGNORECASE)
             if len(parts) != 2:
                 await callback.answer("El título no permite identificar los participantes.", show_alert=True)
                 return

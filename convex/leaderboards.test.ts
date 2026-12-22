@@ -116,7 +116,7 @@ describe("leaderboards and competition statistics", () => {
     expect(await t.mutation(internal.matches.publishResult, {
       match_id: Number(decided), winner: "Robo A", details: "Falta el ID del ganador",
       admin_id: 999,
-    })).toBe("invalid_winner");
+    })).toBe("winner_robot_required");
     expect(await t.mutation(internal.matches.publishResult, {
       match_id: Number(decided), winner: "Robo A", winner_robot_id: robotA,
       details: "Victoria", admin_id: 999,

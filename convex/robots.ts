@@ -195,7 +195,7 @@ export const getProfile = internalQuery({
       history.push({
         match_id: match.id, title: match.title, game: match.game,
         scheduled_at: match.scheduled_at, winner: result.winner,
-        details: result.details ?? "", competition_name: compNames.get(match.competition_id),
+        details: result.details ?? "", competition_name: match.competition_id === undefined ? undefined : compNames.get(match.competition_id),
         won,
       });
     }

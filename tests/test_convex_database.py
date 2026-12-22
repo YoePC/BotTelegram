@@ -27,6 +27,18 @@ class FakeConvexDatabase(ConvexDatabase):
             return {"total": 75, "pairs": 4}
         if path.endswith("/profile"):
             return {"robot": {"id": 8}, "played": 2}
+        if path == "/bot/payout-destinations/get":
+            return {
+                "id": 9, "user_id": 123, "kind": "zelle", "currency": "USD",
+                "encrypted_details": "destination-cipher", "holder_name": "Titular",
+            }
+        if path == "/bot/admin/payout-destinations/list":
+            return [{
+                "id": 12, "user_id": 123, "kind": "zelle", "currency": "USD",
+                "encrypted_details": "ciphertext", "holder_name": "Titular",
+            }]
+        if path == "/bot/payouts/create":
+            return {"request_id": 77}
         if path.endswith("/get"):
             return {
                 "id": 12, "user_id": 123, "kind": "zelle", "currency": "USD",
@@ -72,6 +84,24 @@ class ConvexDatabaseCompatibilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row["details"], {"zelle_contact": "x@example.com"})
         self.assertNotIn("encrypted_details", row)
         self.assertEqual(db.calls[0][1], "/bot/admin/payout-destinations/get")
+
+    async def test_admin_destination_list_decrypts_and_uses_configured_admin(self):
+        db = FakeConvexDatabase()
+        with patch("bot.payment_security.decrypt_payment_details", return_value='{"zelle_contact":"x@example.com"}'):
+            rows = await db.list_payout_destinations_for_admin(20)
+        self.assertEqual(rows[0]["details"], {"zelle_contact": "x@example.com"})
+        self.assertEqual(db.calls[0][3], {"limit": 20, "admin_id": 9001})
+
+    async def test_payout_creation_fetches_owned_destination_and_encrypts_snapshot(self):
+        db = FakeConvexDatabase()
+        clear = '{"zelle_contact":"x@example.com"}'
+        with patch("bot.payment_security.decrypt_payment_details", return_value=clear), \\
+             patch("bot.payment_security.encrypt_payment_details", return_value="snapshot-cipher"):
+            request_id = await db.create_payout_request(123, 9, 2500)
+        self.assertEqual(request_id, 77)
+        self.assertEqual(db.calls[0][1], "/bot/payout-destinations/get")
+        self.assertEqual(db.calls[1][1], "/bot/payouts/create")
+        self.assertEqual(db.calls[1][2]["encrypted_snapshot"], "snapshot-cipher")
 
     async def test_initialize_is_noop_and_does_not_select_backend(self):
         db = FakeConvexDatabase()

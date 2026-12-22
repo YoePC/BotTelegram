@@ -95,8 +95,7 @@ class ConvexDatabaseCompatibilityTests(unittest.IsolatedAsyncioTestCase):
     async def test_payout_creation_fetches_owned_destination_and_encrypts_snapshot(self):
         db = FakeConvexDatabase()
         clear = '{"zelle_contact":"x@example.com"}'
-        with patch("bot.payment_security.decrypt_payment_details", return_value=clear), \\
-             patch("bot.payment_security.encrypt_payment_details", return_value="snapshot-cipher"):
+        with patch("bot.payment_security.decrypt_payment_details", return_value=clear), patch("bot.payment_security.encrypt_payment_details", return_value="snapshot-cipher"):
             request_id = await db.create_payout_request(123, 9, 2500)
         self.assertEqual(request_id, 77)
         self.assertEqual(db.calls[0][1], "/bot/payout-destinations/get")

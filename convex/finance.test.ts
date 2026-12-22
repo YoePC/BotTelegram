@@ -123,6 +123,29 @@ describe("Convex cash finance workflows", () => {
     expect(rows[0]).toHaveProperty("amount_minor", 1000);
   });
 
+  it("returns encrypted destination details only for the owning user", async () => {
+    const t = convexTest(schema, modules);
+    const destinationId = await t.mutation(internal.finance.createPayoutDestination, {
+      user_id: 606, kind: "zelle", currency: "USD", holder_name: "Titular",
+      encrypted_details: "enc:v1:private-contact", masked_details: "c***@example.com",
+    });
+    const own = await t.query(internal.finance.getPayoutDestinationForUser, {
+      user_id: 606, destination_id: destinationId,
+    });
+    expect(own).toMatchObject({
+      id: destinationId, user_id: 606, encrypted_details: "enc:v1:private-contact",
+    });
+    expect(await t.query(internal.finance.getPayoutDestinationForUser, {
+      user_id: 607, destination_id: destinationId,
+    })).toBeNull();
+    await t.mutation(internal.finance.deactivatePayoutDestination, {
+      user_id: 606, destination_id: destinationId,
+    });
+    expect(await t.query(internal.finance.getPayoutDestinationForUser, {
+      user_id: 606, destination_id: destinationId,
+    })).toBeNull();
+  });
+
   it("does not expose encrypted payout destination data in a user's destination list", async () => {
     const t = convexTest(schema, modules);
     await t.mutation(internal.finance.createPayoutDestination, {

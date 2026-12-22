@@ -688,6 +688,19 @@ http.route({
   }),
 });
 http.route({
+  path: "/bot/payout-destinations/get", method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const p = new URL(request.url).searchParams;
+      const row = await ctx.runQuery(internal.finance.getPayoutDestinationForUser, {
+        user_id: Number(p.get("user_id")), destination_id: Number(p.get("destination_id")),
+      });
+      return row ? json(row) : json({ error: "not_found" }, 404);
+    } catch (error) { return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400); }
+  }),
+});
+http.route({
   path: "/bot/payout-destinations/deactivate", method: "POST",
   handler: httpAction(async (ctx, request) => {
     if (!authorized(request)) return json({ error: "unauthorized" }, 401);

@@ -94,6 +94,30 @@ class AppwriteDatabaseTests(unittest.TestCase):
             self.assertEqual(self.store.tables["audit_logs"]["1"]["action"], "view_payout_destination")
         asyncio.run(run())
 
+    def test_match_participants_and_winner_are_persisted_by_robot_id(self):
+        async def run():
+            await self.db.register_user(501, "owner_a", "Owner A")
+            await self.db.register_user(502, "owner_b", "Owner B")
+            robot_a = int(await self.db.create_robot("Robot A", "", 501))
+            robot_b = int(await self.db.create_robot("Robot B", "", 502))
+            match_id = await self.db.create_match(
+                "Robot A vs Robot B", "Cuba", "2030-01-01 18:00", 9001,
+                robot_a_id=robot_a, robot_b_id=robot_b,
+            )
+            stored_match = self.store.tables["matches"][str(match_id)]
+            self.assertEqual(stored_match["robot_a_id"], robot_a)
+            self.assertEqual(stored_match["robot_b_id"], robot_b)
+            lookup = await self.db.get_match_for_betting(match_id)
+            self.assertEqual(lookup["robot_a_id"], robot_a)
+            outcome = await self.db.publish_result(
+                match_id, "Robot B", "", 9001, winner_robot_id=robot_b,
+            )
+            self.assertEqual(outcome, "ok")
+            stored_result = next(iter(self.store.tables["results"].values()))
+            self.assertEqual(stored_result["winner_robot_id"], robot_b)
+
+        asyncio.run(run())
+
     def test_zelle_requires_usd(self):
         async def run():
             with self.assertRaises(ValueError):

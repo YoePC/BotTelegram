@@ -747,7 +747,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
     async def start_match_wizard(message: Message) -> None:
         admin_match_drafts[message.from_user.id] = {"step": "title"}
         await message.answer(
-            "➕ CREAR TOPE\n\n1/4 · Escribe los nombres de los Gallos:\nGallo Rojo vs Gallo Azul\n\n/cancelar para salir"
+            "➕ CREAR TOPE\n\n1/4 · Escribe un título provisional con el formato Gallo Rojo vs Gallo Azul.\nSi eliges robots registrados en los siguientes pasos, sus nombres reemplazarán este título.\n\n/cancelar para salir"
         )
 
     @dp.callback_query(F.data == "admincreate")
@@ -760,7 +760,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             [InlineKeyboardButton(text="❌ Cancelar", callback_data="admincreatecancel")]
         ])
         await callback.message.edit_text(
-            "➕ CREAR Tope\n\nEscribe los nombres de los Gallos así:\nGallo Rojo vs Gallo Azul",
+            "➕ CREAR Tope\n\nEscribe un título provisional: Gallo Rojo vs Gallo Azul.\nSi eliges robots registrados, se usarán automáticamente sus nombres.",
             reply_markup=kb
         )
         await callback.answer()

@@ -198,6 +198,14 @@ class ConvexHTTPClient:
     async def get_user_bet_stats(self, user_id: int):
         return await self.request("GET", "/bot/bets/user/stats", params={"user_id": user_id})
 
+    async def get_user_leaderboard(self, limit: int = 10):
+        return await self.request("GET", "/bot/leaderboards/users", params={"limit": limit})
+
+    async def get_competition_stats(self, competition_id: int):
+        return await self.request("GET", "/bot/competitions/stats", params={
+            "competition_id": competition_id,
+        })
+
     async def list_results(self, limit: int = 10):
         return await self.request("GET", "/bot/results/list", params={"limit": limit})
 

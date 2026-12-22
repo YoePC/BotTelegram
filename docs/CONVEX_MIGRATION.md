@@ -1,0 +1,106 @@
+# Preparación de migración a Convex
+
+Rama de trabajo: `convexMigration` (creada desde `integratedPagos`).
+
+## Estado
+
+Esta rama prepara el backend destino, pero **todavía no cambia el almacenamiento del bot**:
+- SQLite y Appwrite siguen siendo los backends activos existentes.
+- No se han copiado datos a Convex.
+- No se debe configurar `STORAGE_BACKEND=convex` todavía.
+- `convex/schema.ts` es el esquema inicial de destino; debe validarse con Convex CLI antes de cualquier importación.
+- `convex/health.ts` ofrece una consulta pública no sensible para comprobar el despliegue.
+
+## Arquitectura objetivo
+
+El bot Telegram continúa en Python/aiogram. El backend de datos será Convex:
+- Las funciones de servidor (queries, mutations y actions) se implementan en TypeScript dentro de `convex/`.
+- Python usa el cliente oficial `convex` para invocar las funciones publicadas.
+- La capa Python futura será un adaptador asíncrono que encapsule las llamadas síncronas del cliente (por ejemplo, mediante `asyncio.to_thread`) y preserve la interfaz que hoy consume `bot/main.py`.
+- Las operaciones que deban ser atómicas (apuestas, saldo virtual, verificación de depósitos, reserva/liberación/pago de retiros) se implementan como **una sola mutation** por transición. No se deben hacer secuencias de lecturas y escrituras independientes desde Python.
+
+Convex ejecuta las funciones de backend en JavaScript/TypeScript; el cliente Python permite llamar queries, mutations y actions. Referencias: https://docs.convex.dev/functions/overview y https://docs.convex.dev/quickstart/python.
+
+## Esquema y compatibilidad
+
+El esquema incluye las 18 tablas lógicas que hoy existen en el proyecto:
+`users`, `matches`, `streams`, `results`, `audit_logs`, `competitions`, `robots`, `competition_robots`, `wallets`, `bets`, `wallet_transactions`, `bet_commissions`, `payment_methods`, `deposit_requests`, `payout_destinations`, `cash_accounts`, `cash_ledger` y `payout_requests`.
+
+Criterios de migración:
+1. Mantener temporalmente los IDs numéricos heredados como campo `id`; Convex asigna su propio `_id` de documento.
+2. Construir índices Convex para los patrones de consulta, no trasladar SQL ni filtros Appwrite literalmente.
+3. Convertir campos opcionales nulos a campos ausentes cuando se inserten documentos; validar expresamente esta normalización en el importador.
+4. Preservar las fechas y cantidades en unidades menores enteras.
+5. Mantener separadas las tablas `wallets`/apuestas (puntos virtuales) y `cash_accounts`/`cash_ledger` (ledger monetario).
+6. Preservar los valores cifrados Fernet de `recipient_details`, `payout_destinations.details` y `destination_snapshot`; la clave actual `PAYMENT_DATA_ENCRYPTION_KEY` no debe cambiar durante la migración.
+
+Convex no declara índices únicos como restricción de esquema. Las mutations deberán aplicar unicidad consultando el índice y escribiendo dentro de la misma transacción. En particular:
+- `users.telegram_id`
+- `cash_accounts(user_id, currency)`
+- `cash_ledger.idempotency_key`
+- IDs heredados de cada tabla.
+
+## Fases obligatorias
+
+### Fase 1 — Preparar y validar esquema
+- Instalar Node.js LTS y dependencias npm.
+- Ejecutar `npx convex dev`, iniciar sesión y crear el proyecto de desarrollo.
+- Revisar el esquema que muestra Convex y corregir cualquier incompatibilidad antes de importar datos.
+- Ejecutar `npm run typecheck`.
+
+### Fase 2 — Implementar funciones de dominio
+Orden recomendado:
+1. Estado de salud, usuarios, robots y competencias.
+2. Combates, resultados, transmisiones y rankings.
+3. Wallet virtual, apuestas, emparejamientos y comisiones.
+4. Métodos de pago y solicitudes de depósitos.
+5. Ledger monetario, destinos y retiros, con idempotencia y auditoría.
+
+Las funciones públicas deben validar todos los argumentos y la identidad del usuario. Las funciones administrativas sensibles deben ser internas o exigir una autorización verificada en el servidor. No confiar en un `admin_id` enviado por el cliente Python sin validar que esté autorizado.
+
+### Fase 3 — Importador y reconciliación
+- Crear exportaciones de solo lectura desde SQLite/Appwrite.
+- Importar primero a un deployment Convex de desarrollo.
+- Conservar IDs heredados y crear un mapa `tabla + id heredado -> _id Convex`.
+- No migrar secretos de Appwrite ni credenciales de Telegram.
+- Comparar recuentos por tabla, relaciones, estados y saldos.
+- Reconciliar por usuario y moneda: `balance_minor`, `reserved_minor`, suma de ledger e idempotency keys.
+- Verificar que no existan claves de idempotencia duplicadas ni reservas sin solicitud correspondiente.
+- Hacer ensayos repetibles; nunca importar dos veces sin un mecanismo de deduplicación.
+
+### Fase 4 — Pruebas y corte
+- Ejecutar la suite actual contra SQLite y pruebas nuevas de las mutations Convex.
+- Probar dos verificaciones simultáneas del mismo depósito, dos retiros simultáneos y doble confirmación de pago.
+- Probar restauración desde exportación antes del corte.
+- Durante el corte, detener escrituras en el backend antiguo, realizar exportación final, importar delta y reconciliar.
+- Cambiar el adaptador del bot a Convex solo después de aprobar todas las verificaciones.
+- Mantener Appwrite y su exportación de respaldo en modo solo lectura durante el periodo de observación.
+
+## Seguridad y pagos
+
+- Guardar la URL de despliegue en `CONVEX_URL`; nunca subir claves de despliegue ni tokens al repositorio.
+- La clave de despliegue con privilegios administrativos solo puede residir en el servidor. No usarla en mensajes, logs ni cliente público.
+- No almacenar CVV, PIN, contraseñas ni códigos de autenticación.
+- No descifrar ni exponer datos bancarios salvo en las funciones administrativas autorizadas; auditar cada acceso.
+- No activar pagos o transferencias automáticas por el mero hecho de completar la migración.
+- Mantener los retiros como flujos con revisión humana y liquidación externa hasta implementar y verificar un proveedor autorizado.
+- La migración técnica no sustituye controles legales, de edad, geografía, AML/KYC ni juego responsable.
+
+## Preparar el entorno local
+
+Desde la raíz del proyecto:
+
+```powershell
+npm install
+npx convex dev
+```
+
+En otra terminal, dentro del entorno Python:
+
+```powershell
+pip install -r requirements.txt
+```
+
+Convex CLI solicitará autenticación y vinculará el proyecto. La URL de deployment se muestra en el dashboard y se configura como `CONVEX_URL` en el entorno del servidor. No pegues aquí tokens ni claves.
+
+**No ejecutes todavía un importador ni cambies el backend del bot.** Esta rama es únicamente el cimiento y el plan controlado de migración.

@@ -69,6 +69,34 @@ export const get = internalQuery({
   },
 });
 
+export const getStats = internalQuery({
+  args: { competition_id: v.number() },
+  handler: async (ctx, args) => {
+    if (!Number.isSafeInteger(args.competition_id) || args.competition_id <= 0) {
+      throw new Error("competition_id no válido.");
+    }
+    const competition = await ctx.db.query("competitions")
+      .withIndex("by_legacy_id", q => q.eq("id", args.competition_id)).unique();
+    if (!competition) return null;
+    const [matches, results, registrations] = await Promise.all([
+      ctx.db.query("matches").withIndex("by_competition", q =>
+        q.eq("competition_id", args.competition_id)).collect(),
+      ctx.db.query("results").collect(),
+      ctx.db.query("competition_robots").withIndex("by_competition", q =>
+        q.eq("competition_id", args.competition_id)).collect(),
+    ]);
+    const matchIds = new Set(matches.map(match => match.id));
+    return {
+      competition_id: competition.id, name: competition.name, status: competition.status,
+      registered_robots: registrations.length, total_matches: matches.length,
+      finished_matches: matches.filter(match => match.status === "finished").length,
+      live_matches: matches.filter(match => match.status === "live").length,
+      scheduled_matches: matches.filter(match => match.status === "scheduled").length,
+      results_count: results.filter(result => matchIds.has(result.match_id)).length,
+    };
+  },
+});
+
 export const registerRobot = internalMutation({
   args: { competition_id: v.number(), robot_id: v.number(), telegram_id: v.number() },
   handler: async (ctx, args) => {

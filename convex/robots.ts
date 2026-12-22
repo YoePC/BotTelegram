@@ -147,3 +147,116 @@ export const getCompetitionLeaderboard = internalQuery({
     return await buildRobotLeaderboard(ctx, args.competition_id, limit);
   },
 });
+
+
+/** Perfil e historial de un robot, usando IDs explícitos y compatibilidad histórica por título. */
+export const getProfile = internalQuery({
+  args: { robot_id: v.number() },
+  handler: async (ctx, args) => {
+    if (!Number.isSafeInteger(args.robot_id) || args.robot_id <= 0) throw new Error("robot_id no válido.");
+    const robot = await ctx.db.query("robots")
+      .withIndex("by_legacy_id", q => q.eq("id", args.robot_id)).unique();
+    if (!robot) return null;
+    const owner = await ctx.db.query("users")
+      .withIndex("by_telegram_id", q => q.eq("telegram_id", robot.owner_telegram_id)).unique();
+    const [matches, results, competitions] = await Promise.all([
+      ctx.db.query("matches").collect(), ctx.db.query("results").collect(),
+      ctx.db.query("competitions").collect(),
+    ]);
+    const byResult = new Map(results.map(row => [row.match_id, row]));
+    const compNames = new Map(competitions.map(row => [row.id, row.name]));
+    const history: any[] = [];
+    let wins = 0, losses = 0;
+    for (const match of matches) {
+      if (match.status !== "finished") continue;
+      const result: any = byResult.get(match.id);
+      if (!result) continue;
+      let participant = false, won = false;
+      if (match.robot_a_id !== undefined || match.robot_b_id !== undefined) {
+        if (match.robot_a_id !== args.robot_id && match.robot_b_id !== args.robot_id) continue;
+        if (result.winner_robot_id !== undefined) {
+          participant = true;
+          won = result.winner_robot_id === args.robot_id;
+        } else {
+          continue;
+        }
+      } else {
+        const parts = match.title.split(/\\s+vs\\.?\\s+/i);
+        if (parts.length !== 2) continue;
+        const left = parts[0].trim().toLocaleLowerCase();
+        const right = parts[1].trim().toLocaleLowerCase();
+        const name = robot.name.trim().toLocaleLowerCase();
+        const winner = String(result.winner ?? "").trim().toLocaleLowerCase();
+        if (![left, right].includes(name) || ![left, right].includes(winner)) continue;
+        participant = true; won = winner === name;
+      }
+      if (!participant) continue;
+      if (won) wins++; else losses++;
+      history.push({
+        match_id: match.id, title: match.title, game: match.game,
+        scheduled_at: match.scheduled_at, winner: result.winner,
+        details: result.details ?? "", competition_name: compNames.get(match.competition_id),
+        won,
+      });
+    }
+    history.sort((a, b) => String(b.scheduled_at).localeCompare(String(a.scheduled_at)) || b.match_id - a.match_id);
+    const played = wins + losses;
+    return {
+      robot: { ...robot, first_name: owner?.first_name, display_name: owner?.display_name, username: owner?.username },
+      played, wins, losses, win_rate: played ? wins / played * 100 : 0, history: history.slice(0, 10),
+    };
+  },
+});
+
+/** Ranking legado con puntos (3 por victoria), conservando robots sin partidas. */
+export const getGlobalRanking = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const [robots, matches, results] = await Promise.all([
+      ctx.db.query("robots").collect(), ctx.db.query("matches").collect(), ctx.db.query("results").collect(),
+    ]);
+    const ranking = new Map<number, any>();
+    const byName = new Map<string, any[]>();
+    for (const robot of robots) {
+      const row = { robot_id: robot.id, name: robot.name, played: 0, wins: 0, losses: 0, points: 0, win_rate: 0 };
+      ranking.set(robot.id, row);
+      const key = robot.name.trim().toLocaleLowerCase();
+      const group = byName.get(key) ?? []; group.push(row); byName.set(key, group);
+    }
+    const resultMap = new Map(results.map(row => [row.match_id, row]));
+    for (const match of matches) {
+      if (match.status !== "finished") continue;
+      const result: any = resultMap.get(match.id);
+      if (!result) continue;
+      if (match.robot_a_id !== undefined && match.robot_b_id !== undefined) {
+        const a = ranking.get(match.robot_a_id), b = ranking.get(match.robot_b_id);
+        if (!a || !b || a.robot_id === b.robot_id || result.winner_robot_id === undefined) continue;
+        const winner = ranking.get(result.winner_robot_id);
+        if (winner !== a && winner !== b) continue;
+        const loser = winner === a ? b : a;
+        winner.played++; winner.wins++; winner.points += 3;
+        loser.played++; loser.losses++;
+      } else {
+        const parts = match.title.split(/\\s+vs\\.?\\s+/i);
+        if (parts.length !== 2) continue;
+        const left = parts[0].trim().toLocaleLowerCase(), right = parts[1].trim().toLocaleLowerCase();
+        const winnerName = String(result.winner ?? "").trim().toLocaleLowerCase();
+        if (left === right || ![left, right].includes(winnerName)) continue;
+        const leftRows = byName.get(left) ?? [], rightRows = byName.get(right) ?? [];
+        for (const row of leftRows) {
+          row.played++;
+          if (winnerName === left) { row.wins++; row.points += 3; } else row.losses++;
+        }
+        for (const row of rightRows) {
+          row.played++;
+          if (winnerName === right) { row.wins++; row.points += 3; } else row.losses++;
+        }
+      }
+    }
+    const rows = [...ranking.values()];
+    for (const row of rows) row.win_rate = row.played ? row.wins / row.played * 100 : 0;
+    return rows.sort((a, b) => b.points - a.points || b.wins - a.wins ||
+      b.win_rate - a.win_rate || b.played - a.played ||
+      a.name.localeCompare(b.name) || a.robot_id - b.robot_id);
+  },
+});

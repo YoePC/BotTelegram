@@ -1098,4 +1098,19 @@ http.route({
   }),
 });
 
+
+http.route({
+  path: "/bot/admin/robots/list", method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    const p = new URL(request.url).searchParams;
+    if (!configuredAdmin(Number(p.get("admin_id")))) return json({ error: "forbidden" }, 403);
+    try {
+      return json(await ctx.runQuery(internal.robots.listAll, {}));
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
 export default http;

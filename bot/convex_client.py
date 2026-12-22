@@ -456,3 +456,115 @@ class ConvexHTTPClient:
             "admin_id": admin_id, "banned_only": banned_only,
         })
         return int(result["count"])
+
+
+    # Compatibilidad con la interfaz pública de Database/AppwriteDatabase.
+    async def create_competition(self, name: str, description: str, starts_at: str, ends_at: str, admin_id: int):
+        return int((await self.request("POST", "/bot/admin/competitions/create", payload={
+            "name": name, "description": description, "starts_at": starts_at,
+            "ends_at": ends_at, "admin_id": admin_id,
+        }))["competition_id"])
+
+    async def list_user_robots(self, owner_telegram_id: int):
+        return await self.list_robots(owner_telegram_id)
+
+    async def get_robot_profile(self, robot_id: int):
+        return await self.request("GET", "/bot/robots/profile", params={"robot_id": robot_id})
+
+    async def get_global_ranking(self):
+        return await self.request("GET", "/bot/leaderboards/global")
+
+    async def register_robot_for_competition(self, competition_id: int, robot_id: int, owner_telegram_id: int):
+        return await self.register_competition_robot(competition_id, robot_id, owner_telegram_id)
+
+    async def get_competition_standings(self, competition_id: int):
+        rows = await self.get_competition_robot_leaderboard(competition_id, limit=100)
+        return [{**row, "points": int(row.get("wins", 0)) * 3} for row in rows]
+
+    async def set_competition_status(self, competition_id: int, status: str, admin_id: int):
+        result = await self.request("POST", "/bot/admin/competitions/status", payload={
+            "competition_id": competition_id, "status": status, "admin_id": admin_id,
+        })
+        return bool(result.get("updated"))
+
+    async def set_user_display_name(self, telegram_id: int, display_name: str):
+        return await self.set_display_name(telegram_id, display_name)
+
+    async def set_user_banned(self, telegram_id: int, banned: bool, admin_id: int | None = None):
+        admin_id = admin_id or self._default_admin_id()
+        result = await self.request("POST", "/bot/admin/users/ban", payload={
+            "telegram_id": telegram_id, "banned": banned, "admin_id": admin_id,
+        })
+        return bool(result.get("updated"))
+
+    async def add_stream(self, match_id: int, platform: str, url: str, admin_id: int):
+        result = await self.request("POST", "/bot/admin/matches/streams/add", payload={
+            "match_id": match_id, "platform": platform, "url": url, "admin_id": admin_id,
+        })
+        return bool(result.get("added"))
+
+    async def publish_result(self, match_id: int, winner: str, details: str, admin_id: int,
+                             winner_robot_id: int | None = None):
+        result = await self.publish_match_result(
+            match_id, winner, details, admin_id, winner_robot_id=winner_robot_id,
+        )
+        return result.get("status") or result.get("error", "invalid_response")
+
+    async def set_match_live(self, match_id: int, admin_id: int):
+        result = await self.request("POST", "/bot/admin/matches/start", payload={
+            "match_id": match_id, "admin_id": admin_id,
+        })
+        return result.get("status", "ok"), int(result.get("refunded", 0))
+
+    async def get_admin_commissions(self, admin_id: int | None = None):
+        admin_id = admin_id or self._default_admin_id()
+        return await self.request("GET", "/bot/admin/bets/commissions", params={"admin_id": admin_id})
+
+    def _default_admin_id(self) -> int:
+        raw = os.getenv("BOT_ADMIN_IDS", "").split(",", 1)[0].strip()
+        if not raw.isdecimal() or int(raw) <= 0:
+            raise RuntimeError("Configura BOT_ADMIN_IDS para las operaciones administrativas de Convex.")
+        return int(raw)
+
+    async def list_payout_destinations_for_admin(self, limit: int = 50, admin_id: int | None = None):
+        admin_id = admin_id or self._default_admin_id()
+        rows = await self.request("GET", "/bot/admin/payout-destinations/list", params={
+            "limit": limit, "admin_id": admin_id,
+        })
+        from bot.payment_security import decrypt_payment_details
+        output = []
+        for row in rows:
+            item = dict(row)
+            protected = item.pop("encrypted_details", None)
+            if not isinstance(protected, str) or not protected:
+                raise RuntimeError("Un destino administrativo no contiene datos cifrados.")
+            try:
+                item["details"] = json.loads(decrypt_payment_details(protected))
+            except (json.JSONDecodeError, TypeError) as error:
+                raise RuntimeError("Los datos del destino no tienen un formato válido.") from error
+            output.append(item)
+        return output
+
+    async def get_payout_destination_for_admin(self, destination_id: int, admin_id: int | None = None):
+        admin_id = admin_id or self._default_admin_id()
+        row = await self.request("GET", "/bot/admin/payout-destinations/get", params={
+            "destination_id": destination_id, "admin_id": admin_id,
+        })
+        if not isinstance(row, dict):
+            return None
+        protected = row.pop("encrypted_details", None)
+        if not isinstance(protected, str) or not protected:
+            raise RuntimeError("El destino administrativo no contiene datos cifrados.")
+        from bot.payment_security import decrypt_payment_details
+        try:
+            row["details"] = json.loads(decrypt_payment_details(protected))
+        except (json.JSONDecodeError, TypeError) as error:
+            raise RuntimeError("Los datos del destino no tienen un formato válido.") from error
+        return row
+
+    async def audit_payout_destination_access(self, admin_id: int, destination_id: int):
+        result = await self.request("POST", "/bot/admin/payout-destinations/audit", payload={
+            "admin_id": admin_id, "destination_id": destination_id,
+        })
+        return bool(result.get("audited"))
+

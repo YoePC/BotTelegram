@@ -118,6 +118,7 @@ Nuevas rutas privadas:
 | Método | Ruta | Operación |
 |---|---|---|
 | GET | `/bot/wallet/get?telegram_id=...` | Consulta saldo y fecha de agotamiento |
+| POST | `/bot/wallet/recharge` | Solicita recarga gratuita de 500 puntos tras 20 minutos sin apuestas activas |
 | POST | `/bot/bets/place` | Crea apuesta pendiente y descuenta puntos |
 | POST | `/bot/bets/raise` | Aumenta una apuesta pendiente |
 | GET | `/bot/bets/open?match_id=...` | Lista apuestas esperando rival |

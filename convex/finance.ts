@@ -66,15 +66,16 @@ export const createDepositRequest = internalMutation({
   args: { user_id: v.number(), payment_method_id: v.number(), currency: v.string(),
     amount_minor: v.number(), reference: v.string() },
   handler: async (ctx, a) => {
+    const currency = a.currency.trim().toUpperCase();
     const reference = a.reference.trim();
-    if (!validId(a.user_id) || !validAmount(a.amount_minor) || !(currencies as readonly string[]).includes(a.currency) || !reference || reference.length > 160) throw new Error("Moneda, importe o referencia no válidos.");
+    if (!validId(a.user_id) || !validAmount(a.amount_minor) || !(currencies as readonly string[]).includes(currency) || !reference || reference.length > 160) throw new Error("Moneda, importe o referencia no válidos.");
     const method = await ctx.db.query("payment_methods").withIndex("by_legacy_id", q => q.eq("id", a.payment_method_id)).unique();
-    if (!method || !method.is_active || method.currency !== a.currency) throw new Error("El método no está disponible para esa moneda.");
+    if (!method || !method.is_active || method.currency !== currency) throw new Error("El método no está disponible para esa moneda.");
     const duplicates = await ctx.db.query("deposit_requests").collect();
     if (duplicates.some(x => x.payment_method_id === a.payment_method_id && x.currency === a.currency && x.reference === reference)) throw new Error("Esa referencia ya fue utilizada para este método.");
     const id = await nextId(ctx, "deposit_requests");
     await ctx.db.insert("deposit_requests", { id, user_id: a.user_id, payment_method_id: a.payment_method_id,
-      currency: a.currency, amount_minor: a.amount_minor, reference, status: "pending_review",
+      currency, amount_minor: a.amount_minor, reference, status: "pending_review",
       review_note: "", created_at: now() });
     return id;
   },
@@ -342,8 +343,8 @@ export const reviewPayoutRequest = internalMutation({
         currency: req.currency, amount_minor: amount, kind: "payout_release", reference_type: "payout",
         reference_id: req.id, idempotency_key: "payout_release:" + req.id, created_at: now() });
     } else {
-      const reference = (a.payment_reference ?? "").trim();
-      if (req.status !== "approved" || !reference || reference.length > 200 || account.balance_minor < amount) return false;
+      const reference = (a.payment_reference ?? "").trim().slice(0, 200);
+      if (req.status !== "approved" || !reference || account.balance_minor < amount) return false;
       await ctx.db.patch(account._id, { balance_minor: account.balance_minor - amount,
         reserved_minor: account.reserved_minor - amount, updated_at: now() });
       await ctx.db.patch(req._id, { status: "paid", paid_by: a.admin_id, paid_at: now(), payment_reference: reference });

@@ -52,5 +52,22 @@ class ConvexHTTPClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("unauthorized", str(error))
 
 
+    async def test_create_deposit_request_uses_financial_endpoint(self):
+        client = FakeConvexClient()
+        await client.create_deposit_request(123, 4, "USD", 2500, "REF-22")
+        self.assertEqual(client.calls[0], ("POST", "/bot/deposits/create", {
+            "user_id": 123, "payment_method_id": 4, "currency": "USD",
+            "amount_minor": 2500, "reference": "REF-22",
+        }, None))
+
+    async def test_payout_request_sends_only_encrypted_snapshot(self):
+        client = FakeConvexClient()
+        await client.create_payout_request(123, 9, 1500, "encrypted-snapshot")
+        self.assertEqual(client.calls[0], ("POST", "/bot/payouts/create", {
+            "user_id": 123, "destination_id": 9, "amount_minor": 1500,
+            "encrypted_snapshot": "encrypted-snapshot",
+        }, None))
+
+
 if __name__ == "__main__":
     unittest.main()

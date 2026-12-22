@@ -219,5 +219,33 @@ class ConvexHTTPClientTests(unittest.IsolatedAsyncioTestCase):
         ])
 
 
+    async def test_robot_matches_and_leaderboards_use_explicit_ids(self):
+        client = FakeConvexClient()
+        await client.create_match(
+            "Robo A vs Robo B", "GalloFight", "2026-12-23T18:00:00Z", 9001,
+            competition_id=7, robot_a_id=11, robot_b_id=22,
+        )
+        await client.publish_match_result(
+            55, "Robo A", "Victoria", 9001, winner_robot_id=11,
+        )
+        await client.get_robot_leaderboard(limit=15)
+        await client.get_competition_robot_leaderboard(7, limit=8)
+        self.assertEqual(client.calls, [
+            ("POST", "/bot/admin/matches/create", {
+                "title": "Robo A vs Robo B", "game": "GalloFight",
+                "scheduled_at": "2026-12-23T18:00:00Z", "admin_id": 9001,
+                "competition_id": 7, "robot_a_id": 11, "robot_b_id": 22,
+            }, None),
+            ("POST", "/bot/admin/matches/result", {
+                "match_id": 55, "winner": "Robo A", "details": "Victoria",
+                "admin_id": 9001, "winner_robot_id": 11,
+            }, None),
+            ("GET", "/bot/leaderboards/robots", None, {"limit": 15}),
+            ("GET", "/bot/competitions/leaderboard", None, {
+                "competition_id": 7, "limit": 8,
+            }),
+        ])
+
+
 if __name__ == "__main__":
     unittest.main()

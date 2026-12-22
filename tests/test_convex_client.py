@@ -73,6 +73,20 @@ class ConvexHTTPClientTests(unittest.IsolatedAsyncioTestCase):
         decrypt.assert_called_once_with(encrypted)
         self.assertEqual(row["recipient_details"], "correo@example.com")
 
+    async def test_admin_payout_detail_is_decrypted_only_after_private_request(self):
+        client = FakeConvexClient()
+        async def fake_request(method, path, *, payload=None, params=None):
+            client.calls.append((method, path, payload, params))
+            return {"id": 12, "destination_snapshot": "enc:v1:opaque-snapshot"}
+        client.request = fake_request
+        with patch("bot.payment_security.decrypt_payment_details", return_value='{"kind":"zelle","details":"{\"email\":\"a@example.com\"}"}') as decrypt:
+            row = await client.get_payout_request_for_admin(12, 9001)
+        self.assertEqual(client.calls[0], ("GET", "/bot/admin/payouts/get", None, {
+            "request_id": 12, "admin_id": 9001,
+        }))
+        decrypt.assert_called_once_with("enc:v1:opaque-snapshot")
+        self.assertEqual(row["destination_snapshot"]["details"], {"email": "a@example.com"})
+
     async def test_payout_request_sends_only_encrypted_snapshot(self):
         client = FakeConvexClient()
         await client.create_payout_request(123, 9, 1500, "encrypted-snapshot")

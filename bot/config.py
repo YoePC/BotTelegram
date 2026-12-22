@@ -19,6 +19,25 @@ class Settings:
     appwrite_database_id: str
     appwrite_api_key: str
     storage_backend: str
+    convex_site_url: str
+    bot_api_secret: str
+    bot_admin_ids: set[int]
+
+
+def _parse_ids(raw: str, variable: str) -> set[int]:
+    values: set[int] = set()
+    for item in raw.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        try:
+            value = int(item)
+        except ValueError as exc:
+            raise RuntimeError(f"{variable} contiene un ID no válido.") from exc
+        if value <= 0:
+            raise RuntimeError(f"{variable} solo admite IDs positivos.")
+        values.add(value)
+    return values
 
 
 def load_settings() -> Settings:
@@ -34,19 +53,26 @@ def load_settings() -> Settings:
             "Falta ADMIN_BOT_TOKEN. Agrega el token del bot administrativo en .env."
         )
 
-    raw_admins = os.getenv("ADMIN_IDS", "")
-    admin_ids: set[int] = set()
-    for item in raw_admins.split(","):
-        item = item.strip()
-        if item:
-            try:
-                admin_ids.add(int(item))
-            except ValueError as exc:
-                raise RuntimeError(f"ADMIN_IDS contiene un ID no válido: {item}") from exc
-
+    admin_ids = _parse_ids(os.getenv("ADMIN_IDS", ""), "ADMIN_IDS")
     database_path = Path(
         os.getenv("DATABASE_PATH", str(PROJECT_ROOT / "data" / "robot_arena.db"))
     )
+    storage_backend = os.getenv("STORAGE_BACKEND", "sqlite").strip().lower()
+    if storage_backend not in {"sqlite", "appwrite", "convex"}:
+        raise RuntimeError("STORAGE_BACKEND debe ser 'sqlite', 'appwrite' o 'convex'.")
+
+    convex_site_url = os.getenv("CONVEX_SITE_URL", "").strip()
+    bot_api_secret = os.getenv("BOT_API_SECRET", "").strip()
+    bot_admin_ids = _parse_ids(os.getenv("BOT_ADMIN_IDS", ""), "BOT_ADMIN_IDS")
+    if storage_backend == "convex":
+        if not convex_site_url:
+            raise RuntimeError("Falta CONVEX_SITE_URL para STORAGE_BACKEND=convex.")
+        if not convex_site_url.startswith("https://"):
+            raise RuntimeError("CONVEX_SITE_URL debe ser una URL HTTPS.")
+        if not bot_api_secret:
+            raise RuntimeError("Falta BOT_API_SECRET para STORAGE_BACKEND=convex.")
+        if not bot_admin_ids:
+            raise RuntimeError("Configura BOT_ADMIN_IDS con al menos un administrador para Convex.")
 
     return Settings(
         bot_token=token,
@@ -59,5 +85,8 @@ def load_settings() -> Settings:
         appwrite_project_id=os.getenv("APPWRITE_PROJECT_ID", "").strip(),
         appwrite_database_id=os.getenv("APPWRITE_DATABASE_ID", "gallofight_db").strip(),
         appwrite_api_key=os.getenv("APPWRITE_API_KEY", "").strip(),
-        storage_backend=os.getenv("STORAGE_BACKEND", "sqlite").strip().lower(),
+        storage_backend=storage_backend,
+        convex_site_url=convex_site_url,
+        bot_api_secret=bot_api_secret,
+        bot_admin_ids=bot_admin_ids,
     )

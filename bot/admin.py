@@ -1008,7 +1008,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             if not robot_a or not robot_b:
                 await callback.answer("No se pudieron cargar los participantes.", show_alert=True)
                 return
-            labels = [robot_a["robot"]["name"], robot_b["robot"]["name"]]
+            labels = [f"#{match['robot_a_id']} · {robot_a['robot']['name']}", f"#{match['robot_b_id']} · {robot_b['robot']['name']}"]
         else:
             parts = re.split(r"\s+vs\.?\s+", match["title"], maxsplit=1, flags=re.IGNORECASE)
             if len(parts) != 2:
@@ -1268,6 +1268,8 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             )
         elif outcome == "invalid_winner":
             await message.answer("El ganador debe ser uno de los dos Gallos del Tope. Para empate o cancelación escribe 'Empate' o 'Cancelado'.")
+        elif outcome == "winner_robot_required":
+            await message.answer("Este Tope usa participantes registrados por ID. Publica el resultado desde los botones de administración para evitar confundir Gallos con nombres iguales.")
         elif outcome == "invalid_match_title":
             await message.answer("El título del Tope debe tener el formato Gallo A vs Gallo B.")
         else:

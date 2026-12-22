@@ -1372,7 +1372,6 @@ async def run_user_bot(settings, db) -> None:
                 f"{labels.get(item['status'], item['status'])} · {date[:16]}"
             )
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="💳 Comprar créditos", callback_data="buycredits")],
             [InlineKeyboardButton(text="💸 Solicitar retiro", callback_data="cash:withdraw")],
             [InlineKeyboardButton(text="💳 Mis destinos de cobro", callback_data="profile:payouts")],
             [InlineKeyboardButton(text="🔄 Actualizar", callback_data="finance:home")],

@@ -372,3 +372,42 @@ python -m unittest discover -s tests -v
 ```
 
 Esta entrega no conecta Convex al bot ni cambia `STORAGE_BACKEND`.
+
+
+### Undécima entrega: clasificación de robots y participantes explícitos
+
+Se añadieron referencias opcionales en Convex para identificar a los participantes reales de cada combate:
+- `matches.robot_a_id` y `matches.robot_b_id`: IDs heredados de los robots que ocupan los lados A y B.
+- `matches.winner_robot_id` y `results.winner_robot_id`: ID del ganador cuando el resultado es decisivo.
+
+Al crear un combate se deben indicar ambos participantes o ninguno. Los IDs deben existir, ser distintos y, si el combate pertenece a una competencia, ambos robots deben estar inscritos en ella. La creación sin IDs sigue permitida para los combates heredados y los casos que todavía no tengan participantes vinculados.
+
+Al publicar un resultado de un combate con participantes identificados:
+- Un resultado decisivo exige `winner_robot_id` y solo acepta uno de los dos participantes.
+- El nombre del ganador, si se envía, debe coincidir con el nombre del robot asociado al ID.
+- Empate o cancelación no asignan ganador y reembolsan las apuestas según el flujo existente.
+- La liquidación de apuestas determina el lado ganador mediante los IDs A/B, no por el texto del título.
+
+Para los combates antiguos sin IDs se conserva el mecanismo anterior basado en el título y el texto del ganador. No se intentan relacionar robots con resultados antiguos por coincidencia de nombres. Por tanto, esos combates históricos no se incluyen en el ranking de robots; tampoco se cuentan combates programados, pendientes, empates, cancelaciones ni resultados sin ganador inequívoco.
+
+Nuevas consultas privadas:
+- `GET /bot/leaderboards/robots?limit=10`: ranking general; incluye robots con cero combates.
+- `GET /bot/competitions/leaderboard?competition_id=...&limit=10`: ranking de robots inscritos en esa competencia; devuelve 404 si la competencia no existe.
+
+Ambos rankings muestran victorias, derrotas, combates disputados y porcentaje de victorias. Orden determinista: más victorias, mayor porcentaje, menos derrotas y menor ID de robot. El cliente Python incorpora `get_robot_leaderboard()` y `get_competition_robot_leaderboard()`, además de `create_match()` y `publish_match_result()` para enviar los IDs explícitos.
+
+**Alcance y compatibilidad:** los campos nuevos son opcionales, por lo que los documentos Convex existentes siguen siendo válidos sin backfill. Esta entrega no modifica las tablas SQLite/Appwrite, no conecta Convex como backend del bot y no cambia `STORAGE_BACKEND`. Antes de usar estos endpoints desde los handlers Telegram, habrá que actualizar ese flujo para seleccionar los dos robots y guardar sus IDs. No rellenar los IDs históricos mediante inferencias.
+
+Validación local después del pull:
+
+```powershell
+git pull origin convexMigration
+npx convex dev
+npm run typecheck
+npm run test:convex
+python -m py_compile bot/convex_client.py tests/test_convex_client.py
+python -m unittest tests.test_convex_client -v
+python -m unittest discover -s tests -v
+```
+
+No activar Convex como backend ni ejecutar una migración de datos como parte de esta entrega.

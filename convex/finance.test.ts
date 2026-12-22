@@ -196,4 +196,49 @@ describe("Convex cash finance workflows", () => {
       .toHaveLength(2);
   });
 
+  it("normalizes deposit currency like SQLite", async () => {
+    const t = convexTest(schema, modules);
+    const methodId = await t.mutation(internal.finance.createPaymentMethod, {
+      name: "Transferencia USD", kind: "transferencia", currency: "USD",
+      instructions: "Instrucciones", recipient_label: "Cuenta",
+      recipient_details_encrypted: "fernet:recipient", admin_id: 9001,
+    });
+    const requestId = await t.mutation(internal.finance.createDepositRequest, {
+      user_id: 909, payment_method_id: methodId, currency: " usd ",
+      amount_minor: 1000, reference: "REF-CASE",
+    });
+    const row = await t.run(ctx => ctx.db.query("deposit_requests")
+      .withIndex("by_legacy_id", q => q.eq("id", requestId)).unique());
+    expect(row?.currency).toBe("USD");
+  });
+
+  it("truncates long payout payment references to 200 characters like SQLite", async () => {
+    const t = convexTest(schema, modules);
+    const destinationId = await t.mutation(internal.finance.createPayoutDestination, {
+      user_id: 910, kind: "zelle", currency: "USD", holder_name: "Titular",
+      encrypted_details: "fernet:contact", masked_details: "***@example.com",
+    });
+    await t.run(async ctx => {
+      await ctx.db.insert("cash_accounts", {
+        id: 1, user_id: 910, currency: "USD", balance_minor: 5000,
+        reserved_minor: 0, updated_at: new Date().toISOString(),
+      });
+    });
+    const requestId = await t.mutation(internal.finance.createPayoutRequest, {
+      user_id: 910, destination_id: destinationId, amount_minor: 1000,
+      encrypted_snapshot: "fernet:snapshot",
+    });
+    await t.mutation(internal.finance.reviewPayoutRequest, {
+      request_id: requestId, admin_id: 9001, action: "approved",
+    });
+    const longReference = "R".repeat(240);
+    expect(await t.mutation(internal.finance.reviewPayoutRequest, {
+      request_id: requestId, admin_id: 9001, action: "paid",
+      payment_reference: longReference,
+    })).toBe(true);
+    const row = await t.run(ctx => ctx.db.query("payout_requests")
+      .withIndex("by_legacy_id", q => q.eq("id", requestId)).unique());
+    expect(row?.payment_reference).toBe("R".repeat(200));
+  });
+
 });

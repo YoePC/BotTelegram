@@ -195,11 +195,11 @@ class DepositRequestTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request["status"], "pending_review")
         self.assertEqual(ledger["n"], 0)
 
-    async def test_cash_balance_rejects_invalid_reserved_invariant(self):
+    async def test_cash_balance_rejects_unsafe_balance(self):
         async with self.db.connect() as conn:
             await conn.execute(
-                "INSERT INTO cash_accounts (user_id, currency, balance_minor, reserved_minor) VALUES (?, 'USD', 1000, 1200)",
-                (10101,),
+                "INSERT INTO cash_accounts (user_id, currency, balance_minor, reserved_minor) VALUES (?, 'USD', ?, 0)",
+                (10101, 9_007_199_254_740_992),
             )
             await conn.commit()
         with self.assertRaisesRegex(ValueError, "Saldo monetario inconsistente"):

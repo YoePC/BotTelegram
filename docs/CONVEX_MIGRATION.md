@@ -394,7 +394,7 @@ Nuevas consultas privadas:
 - `GET /bot/leaderboards/robots?limit=10`: ranking general; incluye robots con cero combates.
 - `GET /bot/competitions/leaderboard?competition_id=...&limit=10`: ranking de robots inscritos en esa competencia; devuelve 404 si la competencia no existe.
 
-Ambos rankings muestran victorias, derrotas, combates disputados y porcentaje de victorias. Orden determinista: más victorias, mayor porcentaje, menos derrotas y menor ID de robot. El cliente Python incorpora `get_robot_leaderboard()` y `get_competition_robot_leaderboard()`, además de `create_match()` y `publish_match_result()` para enviar los IDs explícitos.
+Ambos rankings muestran victorias, derrotas, combates disputados y porcentaje de victorias. Orden determinista: más victorias, mayor porcentaje, más combates disputados, menos derrotas y menor ID de robot. El cliente Python incorpora `get_robot_leaderboard()` y `get_competition_robot_leaderboard()`, además de `create_match()` y `publish_match_result()` para enviar los IDs explícitos.
 
 **Alcance y compatibilidad:** los campos nuevos son opcionales, por lo que los documentos Convex existentes siguen siendo válidos sin backfill. Esta entrega no modifica las tablas SQLite/Appwrite, no conecta Convex como backend del bot y no cambia `STORAGE_BACKEND`. Antes de usar estos endpoints desde los handlers Telegram, habrá que actualizar ese flujo para seleccionar los dos robots y guardar sus IDs. No rellenar los IDs históricos mediante inferencias.
 

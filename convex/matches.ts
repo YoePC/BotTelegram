@@ -250,14 +250,10 @@ export const publishResult = internalMutation({
     }
 
     for (const [userId, wallet] of wallets) {
-      if (wallet) {
-        const balance = balances.get(userId) ?? wallet.balance;
-        await ctx.db.patch(wallet._id, {
-          balance,
-          ...(balance === 0 && !wallet.depleted_at ? { depleted_at: now() } : {}),
-        });
-      }
-      if (wallet && (balances.get(userId) ?? wallet.balance) === 0 && !wallet.depleted_at) {
+      if (!wallet) continue;
+      const balance = balances.get(userId) ?? wallet.balance;
+      await ctx.db.patch(wallet._id, { balance });
+      if (balance === 0 && !wallet.depleted_at) {
         const remaining = await ctx.db.query("bets")
           .withIndex("by_user", q => q.eq("user_id", userId)).collect();
         if (!remaining.some(row => ["waiting", "matched"].includes(row.status))) {

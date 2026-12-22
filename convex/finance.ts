@@ -66,7 +66,7 @@ export const createDepositRequest = internalMutation({
   args: { user_id: v.number(), payment_method_id: v.number(), currency: v.string(),
     amount_minor: v.number(), reference: v.string() },
   handler: async (ctx, a) => {
-    const currency = a.currency.trim().toUpperCase();
+    const currency = a.currency.toUpperCase();
     const reference = a.reference.trim();
     if (!validId(a.user_id) || !validAmount(a.amount_minor) || !(currencies as readonly string[]).includes(currency) || !reference || reference.length > 160) throw new Error("Moneda, importe o referencia no válidos.");
     const method = await ctx.db.query("payment_methods").withIndex("by_legacy_id", q => q.eq("id", a.payment_method_id)).unique();

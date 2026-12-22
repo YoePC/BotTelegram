@@ -74,6 +74,28 @@ export const listByCompetition = internalQuery({
   },
 });
 
+export const listResults = internalQuery({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const limit = Math.max(1, Math.min(100, Math.floor(args.limit ?? 10)));
+    const results = await ctx.db.query("results").collect();
+    const matches = await ctx.db.query("matches").collect();
+    const byMatch = new Map(matches.map(row => [row.id, row]));
+    return results
+      .filter(row => byMatch.has(row.match_id))
+      .sort((a, b) => b.id - a.id)
+      .slice(0, limit)
+      .map(row => {
+        const match = byMatch.get(row.match_id)!;
+        return {
+          ...row,
+          title: match.title,
+          game: match.game,
+        };
+      });
+  },
+});
+
 export const getForBetting = internalQuery({
   args: { match_id: v.number() },
   handler: async (ctx, args) => {

@@ -216,11 +216,17 @@ class ConvexHTTPClient:
 
     async def create_payment_method(self, *, name: str, kind: str, currency: str,
                                     instructions: str, recipient_label: str,
-                                    recipient_details_encrypted: str, admin_id: int):
+                                    recipient_details: str, admin_id: int):
+        """Cifra localmente los datos del receptor antes de enviarlos a Convex."""
+        import re
+        if re.search(r"(?<!\\d)(?:\\d[ -]?){13,19}(?!\\d)", instructions):
+            raise ValueError("No incluyas números completos de tarjetas en las instrucciones.")
+        from bot.payment_security import encrypt_payment_details
+        protected = encrypt_payment_details(recipient_details)
         return await self.request("POST", "/bot/admin/payment-methods/create", payload={
             "name": name, "kind": kind, "currency": currency, "instructions": instructions,
             "recipient_label": recipient_label,
-            "recipient_details_encrypted": recipient_details_encrypted, "admin_id": admin_id,
+            "recipient_details_encrypted": protected, "admin_id": admin_id,
         })
 
     async def set_payment_method_active(self, method_id: int, active: bool, admin_id: int):
@@ -247,12 +253,58 @@ class ConvexHTTPClient:
             "request_id": request_id, "status": status, "admin_id": admin_id, "note": note,
         })
 
-    async def create_payout_destination(self, user_id: int, kind: str, currency: str,
-                                        holder_name: str, encrypted_details: str,
-                                        masked_details: str):
+    async def create_payout_destination(
+        self, user_id: int, kind: str, currency: str, holder_name: str, *,
+        bank_name: str = "", account_number: str = "", zelle_contact: str = "",
+    ):
+        """Valida, enmascara y cifra localmente un destino bancario o Zelle."""
+        import re
+        kind, currency, holder_name = kind.strip().lower(), currency.strip().upper(), holder_name.strip()
+        if kind not in {"bank_account", "zelle"} or currency not in {"USD", "DOP", "CUP"}:
+            raise ValueError("Tipo o moneda no válidos.")
+        if not 2 <= len(holder_name) <= 100:
+            raise ValueError("El nombre del titular debe tener entre 2 y 100 caracteres.")
+        if kind == "zelle":
+            if currency != "USD":
+                raise ValueError("Zelle solo admite USD.")
+            contact = zelle_contact.strip()
+            if not (re.fullmatch(r"[^\\s@]+@[^\\s@]+\\.[^\\s@]+", contact) or re.fullmatch(r"\\+?[0-9() .-]{7,20}", contact)):
+                raise ValueError("Escribe un correo o teléfono Zelle válido.")
+            details = {"zelle_contact": contact}
+            if "@" in contact:
+                local, domain = contact.split("@", 1)
+                masked = (local[:1] + "***@" + domain) if local else "***@" + domain
+            else:
+                masked = "***" + re.sub(r"\\D", "", contact)[-4:]
+        else:
+            account = re.sub(r"[\\s-]", "", account_number)
+            if not bank_name.strip() or not re.fullmatch(r"[A-Za-z0-9]{5,34}", account):
+                raise ValueError("Banco o número de cuenta no válido.")
+            details = {"bank_name": bank_name.strip()[:100], "account_number": account}
+            masked = f"{details['bank_name']} ····{account[-4:]}"
+        from bot.payment_security import encrypt_payment_details
+        protected = encrypt_payment_details(json.dumps(details, ensure_ascii=False))
         return await self.request("POST", "/bot/payout-destinations/create", payload={
             "user_id": user_id, "kind": kind, "currency": currency, "holder_name": holder_name,
-            "encrypted_details": encrypted_details, "masked_details": masked_details,
+            "encrypted_details": protected, "masked_details": masked,
+        })
+
+    async def list_financial_history(self, user_id: int, kind: str = "all",
+                                     status: str = "all", currency: str = "all",
+                                     limit: int = 8, offset: int = 0):
+        return await self.request("GET", "/bot/financial-history/list", params={
+            "user_id": user_id, "kind": kind, "status": status, "currency": currency,
+            "limit": limit, "offset": offset,
+        })
+
+    async def get_financial_history_item(self, user_id: int, kind: str, request_id: int):
+        return await self.request("GET", "/bot/financial-history/get", params={
+            "user_id": user_id, "kind": kind, "request_id": request_id,
+        })
+
+    async def search_financial_history(self, query: str, limit: int = 10, admin_id: int | None = None):
+        return await self.request("GET", "/bot/admin/financial-history/search", params={
+            "query": query, "limit": limit, "admin_id": admin_id,
         })
 
     async def list_user_payout_destinations(self, user_id: int):

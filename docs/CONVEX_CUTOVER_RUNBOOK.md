@@ -90,7 +90,7 @@ Comparar origen y destino por:
 - Valores y timestamps de cada registro financiero.
 - Integridad del ledger por usuario y moneda:
   - `balance_minor = SUM(deposit_credit.amount_minor) + SUM(payout_paid.amount_minor)`
-  - `reserved_minor = -SUM(payout_reserve.amount_minor) - SUM(payout_release.amount_minor) - SUM(payout_paid.amount_minor)`
+  - `reserved_minor = -SUM(payout_reserve.amount_minor) - SUM(payout_release.amount_minor) + SUM(payout_paid.amount_minor)` (los movimientos `payout_paid` son negativos y reducen la reserva).
   - `available_minor = balance_minor - reserved_minor`
 - Coherencia de estados: cada depósito verificado debe tener exactamente un crédito; cada retiro reservado debe tener la transición ledger esperada; ningún pago puede estar confirmado dos veces.
 - Cifrado: comprobar que los campos cifrados se copiaron byte por byte, sin mostrar ni registrar su contenido.

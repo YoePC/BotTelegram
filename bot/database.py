@@ -785,6 +785,9 @@ class Database:
             left, right = (part.strip().casefold() for part in participants)
             normalized_winner = winner.strip().casefold()
             is_draw = normalized_winner in ("empate", "cancelado", "cancelada")
+            if match["robot_a_id"] is not None and not is_draw and winner_robot_id is None:
+                await db.rollback()
+                return "winner_robot_required"
             if winner_robot_id is not None:
                 if is_draw or winner_robot_id not in (match["robot_a_id"], match["robot_b_id"]):
                     await db.rollback()

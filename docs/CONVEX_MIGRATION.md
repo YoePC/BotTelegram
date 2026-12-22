@@ -420,6 +420,6 @@ No activar Convex como backend ni ejecutar una migración de datos como parte de
 - La publicación desde los botones administrativos identifica al ganador mediante el ID del robot. Empate y cancelación son resultados separados y mantienen el reembolso correspondiente.
 - Los combates antiguos sin IDs conservan el flujo compatible basado en el título. También existe una vía de creación histórica sin IDs cuando no hay robots disponibles.
 - SQLite agrega automáticamente las columnas opcionales `matches.robot_a_id`, `matches.robot_b_id` y `results.winner_robot_id` durante `initialize()`.
-- **Appwrite requiere preparar el esquema antes de crear combates con IDs:** agregar `robot_a_id` y `robot_b_id` como columnas Integer opcionales en la tabla `matches`, y `winner_robot_id` como columna Integer opcional en `results`. No se deben marcar como requeridas; los registros históricos seguirán sin valor.
-- Si Appwrite está seleccionado, realizar esa actualización de columnas en TablesDB antes de usar la nueva selección administrativa. Las operaciones de Appwrite sin IDs siguen omitiendo esos atributos para mantener compatibilidad con esquemas antiguos.
+- El script idempotente `python -m scripts.setup_appwrite` ahora agrega `robot_a_id` y `robot_b_id` como columnas BigInt opcionales en `matches`, y `winner_robot_id` como columna BigInt opcional en `results`. Ejecutarlo si Appwrite es el backend seleccionado; conserva tablas/columnas existentes y no migra datos.
+- Las operaciones de Appwrite sin IDs siguen omitiendo esos atributos para mantener compatibilidad con esquemas antiguos.
 - Esta entrega no activa Convex como backend ni migra datos.

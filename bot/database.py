@@ -1139,7 +1139,7 @@ class Database:
         async with self.connect() as db:
             cursor = await db.execute(
                 """
-                SELECT m.id, m.title, m.status, m.scheduled_at, c.status AS competition_status
+                SELECT m.id, m.title, m.status, m.scheduled_at, m.robot_a_id, m.robot_b_id, c.status AS competition_status
                 FROM matches AS m
                 LEFT JOIN competitions AS c ON c.id = m.competition_id
                 WHERE m.id = ?

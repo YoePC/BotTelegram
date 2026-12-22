@@ -106,13 +106,6 @@ async function buildRobotLeaderboard(ctx: any, competitionId?: number, limit = 1
     ctx.db.query("results").collect(),
   ]);
   const resultByMatch = new Map(results.map((row: any) => [row.match_id, row]));
-  const byName = new Map<string, any[]>();
-  for (const row of byId.values()) {
-    const key = row.name.trim().toLocaleLowerCase();
-    const group = byName.get(key) ?? [];
-    group.push(row);
-    byName.set(key, group);
-  }
   for (const match of matches) {
     if (match.status !== "finished") continue;
     if (match.robot_a_id !== undefined || match.robot_b_id !== undefined) {
@@ -129,24 +122,7 @@ async function buildRobotLeaderboard(ctx: any, competitionId?: number, limit = 1
       loser.losses++; loser.played++;
       continue;
     }
-    const result: any = resultByMatch.get(match.id);
-    if (!result) continue;
-    const parts = String(match.title).split(/\s+vs\.?\s+/i);
-    if (parts.length !== 2) continue;
-    const left = parts[0].trim().toLocaleLowerCase();
-    const right = parts[1].trim().toLocaleLowerCase();
-    const winnerName = String(result.winner ?? "").trim().toLocaleLowerCase();
-    if (left === right || ![left, right].includes(winnerName)) continue;
-    const leftRows = byName.get(left) ?? [];
-    const rightRows = byName.get(right) ?? [];
-    for (const row of leftRows) {
-      row.played++;
-      if (winnerName === left) row.wins++; else row.losses++;
-    }
-    for (const row of rightRows) {
-      row.played++;
-      if (winnerName === right) row.wins++; else row.losses++;
-    }
+    // Historical matches without explicit robot IDs are excluded from robot rankings.
   }
   const rows = [...byId.values()].map((row: any) => ({
     ...row, win_rate: row.played ? Math.round(row.wins / row.played * 10000) / 100 : 0,
@@ -245,43 +221,23 @@ export const getGlobalRanking = internalQuery({
       ctx.db.query("robots").collect(), ctx.db.query("matches").collect(), ctx.db.query("results").collect(),
     ]);
     const ranking = new Map<number, any>();
-    const byName = new Map<string, any[]>();
     for (const robot of robots) {
       const row = { robot_id: robot.id, name: robot.name, played: 0, wins: 0, losses: 0, points: 0, win_rate: 0 };
       ranking.set(robot.id, row);
-      const key = robot.name.trim().toLocaleLowerCase();
-      const group = byName.get(key) ?? []; group.push(row); byName.set(key, group);
     }
     const resultMap = new Map(results.map(row => [row.match_id, row]));
     for (const match of matches) {
       if (match.status !== "finished") continue;
       const result: any = resultMap.get(match.id);
       if (!result) continue;
-      if (match.robot_a_id !== undefined || match.robot_b_id !== undefined) {
-        if (match.robot_a_id === undefined || match.robot_b_id === undefined) continue;
-        const a = ranking.get(match.robot_a_id), b = ranking.get(match.robot_b_id);
-        if (!a || !b || a.robot_id === b.robot_id || result.winner_robot_id === undefined) continue;
-        const winner = ranking.get(result.winner_robot_id);
-        if (winner !== a && winner !== b) continue;
-        const loser = winner === a ? b : a;
-        winner.played++; winner.wins++; winner.points += 3;
-        loser.played++; loser.losses++;
-      } else {
-        const parts = match.title.split(/\s+vs\.?\s+/i);
-        if (parts.length !== 2) continue;
-        const left = parts[0].trim().toLocaleLowerCase(), right = parts[1].trim().toLocaleLowerCase();
-        const winnerName = String(result.winner ?? "").trim().toLocaleLowerCase();
-        if (left === right || ![left, right].includes(winnerName)) continue;
-        const leftRows = byName.get(left) ?? [], rightRows = byName.get(right) ?? [];
-        for (const row of leftRows) {
-          row.played++;
-          if (winnerName === left) { row.wins++; row.points += 3; } else row.losses++;
-        }
-        for (const row of rightRows) {
-          row.played++;
-          if (winnerName === right) { row.wins++; row.points += 3; } else row.losses++;
-        }
-      }
+      if (match.robot_a_id === undefined || match.robot_b_id === undefined) continue;
+      const a = ranking.get(match.robot_a_id), b = ranking.get(match.robot_b_id);
+      if (!a || !b || a.robot_id === b.robot_id || result.winner_robot_id === undefined) continue;
+      const winner = ranking.get(result.winner_robot_id);
+      if (winner !== a && winner !== b) continue;
+      const loser = winner === a ? b : a;
+      winner.played++; winner.wins++; winner.points += 3;
+      loser.played++; loser.losses++;
     }
     const rows = [...ranking.values()];
     for (const row of rows) row.win_rate = row.played ? row.wins / row.played * 100 : 0;

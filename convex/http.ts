@@ -1006,6 +1006,7 @@ http.route({
 });
 
 
+http.route({
   path: "/bot/robots/profile", method: "GET",
   handler: httpAction(async (ctx, request) => {
     if (!authorized(request)) return json({ error: "unauthorized" }, 401);
@@ -1081,9 +1082,6 @@ http.route({
     }
   }),
 });
-
-
-http.route({
 
 
 http.route({

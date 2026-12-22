@@ -509,6 +509,8 @@ class AppwriteDatabase:
             left, right = (p.strip().casefold() for p in parts)
             normalized = winner.strip().casefold()
             draw = normalized in ("empate", "cancelado", "cancelada")
+            if match.get("robot_a_id") is not None and not draw and winner_robot_id is None:
+                return "winner_robot_required"
             if winner_robot_id is not None:
                 if draw or winner_robot_id not in (match.get("robot_a_id"), match.get("robot_b_id")):
                     return "invalid_winner"

@@ -1223,19 +1223,19 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         requests = await db.list_payout_requests(status="pending_review", limit=50)
         approved = await db.list_payout_requests(status="approved", limit=50)
         items = sorted([*requests, *approved], key=lambda row: int(row["id"]), reverse=True)
-        lines = ["💸 SOLICITUDES DE RETIRO", ""]
+        lines = ["💸 GESTIÓN DE RETIROS", "━━━━━━━━━━━━━━━━━━━━", "Revisa las solicitudes y registra el pago solo después de transferirlo.", ""]
         rows = []
         if not items:
-            lines.append("No hay solicitudes pendientes ni aprobadas.")
+            lines.append("📭 No hay retiros pendientes de revisión ni pagos aprobados por completar.")
         for item in items:
             amount = int(item["amount_minor"])
-            state = "Pendiente de revisión" if item["status"] == "pending_review" else "Aprobada · falta registrar el pago"
+            state = "🟡 Pendiente de revisión" if item["status"] == "pending_review" else "🔵 Aprobada · pendiente de pago"
             lines.append(
-                f"#{item['id']} · Usuario {item['user_id']} · "
+                f"#{item['id']} · Usuario {item['user_id']}\n"
                 f"{amount // 100}.{amount % 100:02d} {item['currency']} · {state}"
             )
             rows.append([InlineKeyboardButton(
-                text=f"#{item['id']} · {amount // 100}.{amount % 100:02d} {item['currency']} · {item['status']}",
+                text=f"🔎 #{item['id']} · {amount // 100}.{amount % 100:02d} {item['currency']} · {'Revisar' if item['status'] == 'pending_review' else 'Registrar pago'}",
                 callback_data=f"adminwithdraw:view:{item['id']}",
             )])
         rows.append([InlineKeyboardButton(text="🔄 Actualizar", callback_data="adminwithdraw:list")])
@@ -1285,13 +1285,15 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
         amount = int(item["amount_minor"])
         state = item["status"]
         lines = [
-            f"💸 RETIRO #{request_id}",
+            f"💸 DETALLE DEL RETIRO #{request_id}",
+            "━━━━━━━━━━━━━━━━━━━━",
             f"Usuario Telegram: {item['user_id']}",
-            f"Importe: {amount // 100}.{amount % 100:02d} {item['currency']}",
-            f"Estado: {state}",
+            f"Importe solicitado: {amount // 100}.{amount % 100:02d} {item['currency']}",
+            f"Estado: {'🟡 Pendiente de revisión' if state == 'pending_review' else '🔵 Aprobado · falta pagar' if state == 'approved' else state}",
+            "",
             f"Titular: {snapshot['holder_name']}",
             destination,
-            f"Solicitado: {item.get('requested_at') or 'No disponible'}",
+            f"Fecha de solicitud: {item.get('requested_at') or 'No disponible'}",
         ]
         if item.get("review_note"):
             lines.append(f"Nota: {item['review_note']}")
@@ -1304,7 +1306,7 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
                 [InlineKeyboardButton(text="❌ Rechazar y liberar saldo", callback_data=f"adminwithdraw:set:{request_id}:rejected")],
             ])
         elif state == "approved":
-            lines.append("\nPara registrar el pago después de realizar la transferencia externamente, envía:\n"
+            lines.append("\n⚠️ Primero realiza la transferencia fuera del bot. Después registra el comprobante de referencia con:\n"
                          f"/pagar_retiro {request_id} | REFERENCIA_EXTERNA")
         rows.append([InlineKeyboardButton(text="⬅️ Volver a retiros", callback_data="adminwithdraw:list")])
         await edit_message_if_changed(
@@ -1332,9 +1334,9 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             await callback.answer("La solicitud cambió de estado o no se pudo actualizar.", show_alert=True)
             return
         message = (
-            f"Solicitud #{request_id} aprobada. Realiza la transferencia externamente y después registra su referencia con /pagar_retiro."
+            f"✅ RETIRO #{request_id} APROBADO\n\nRealiza la transferencia externamente. Después registra la referencia con /pagar_retiro."
             if action == "approved"
-            else f"Solicitud #{request_id} rechazada. El importe reservado fue liberado."
+            else f"❌ RETIRO #{request_id} RECHAZADO\n\nEl importe reservado fue liberado y vuelve a estar disponible."
         )
         await edit_message_if_changed(
             callback.message, message,
@@ -1611,9 +1613,9 @@ async def run_admin_bot(settings: Settings, db: Database) -> None:
             await message.answer("No hay solicitudes de depósito pendientes.")
             return
         await message.answer(
-            "💵 SOLICITUDES PENDIENTES\n\n"
-            "Selecciona una solicitud para revisar. Verificarla aquí solo registra la revisión; "
-            "no acredita créditos ni modifica saldos.",
+            "💵 REVISIÓN DE DEPÓSITOS\n━━━━━━━━━━━━━━━━━━━━\n"
+            "Selecciona una solicitud para comprobarla. Verifica la entrada directamente en la cuenta receptora.\n\n"
+            "⚠️ No apruebes basándote únicamente en una referencia o captura.",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(
                     text=f"#{item['id']} · {item.get('display_name') or item.get('first_name') or item['user_id']} · "

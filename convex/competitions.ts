@@ -1,0 +1,106 @@
+import { internalMutation, internalQuery } from "./_generated/server";
+import { v } from "convex/values";
+
+const now = () => new Date().toISOString();
+
+function validDate(value: string): boolean {
+  return Number.isFinite(Date.parse(value));
+}
+
+export const create = internalMutation({
+  args: {
+    name: v.string(),
+    description: v.string(),
+    starts_at: v.string(),
+    ends_at: v.string(),
+    created_by: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const name = args.name.trim();
+    const description = args.description.trim();
+    if (!name || name.length > 100) throw new Error("El nombre debe tener entre 1 y 100 caracteres.");
+    if (description.length > 2000) throw new Error("La descripción supera 2000 caracteres.");
+    if (!validDate(args.starts_at) || !validDate(args.ends_at)) {
+      throw new Error("Las fechas deben ser válidas y estar en formato ISO.");
+    }
+    if (Date.parse(args.ends_at) <= Date.parse(args.starts_at)) {
+      throw new Error("La fecha final debe ser posterior a la inicial.");
+    }
+    if (!Number.isSafeInteger(args.created_by) || args.created_by <= 0) {
+      throw new Error("Administrador no válido.");
+    }
+
+    const last = await ctx.db.query("competitions").withIndex("by_legacy_id")
+      .order("desc").first();
+    const id = (last?.id ?? 0) + 1;
+    await ctx.db.insert("competitions", {
+      id, name, description, starts_at: args.starts_at, ends_at: args.ends_at,
+      status: "scheduled", created_by: args.created_by, created_at: now(),
+    });
+    return id;
+  },
+});
+
+export const list = internalQuery({
+  args: { include_finished: v.optional(v.boolean()) },
+  handler: async (ctx, args) => {
+    const rows = await ctx.db.query("competitions").collect();
+    const visible = args.include_finished
+      ? rows
+      : rows.filter((row) => !["finished", "completed", "cancelled"].includes(row.status));
+    return visible.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+  },
+});
+
+export const get = internalQuery({
+  args: { competition_id: v.number() },
+  handler: async (ctx, args) => {
+    if (!Number.isSafeInteger(args.competition_id) || args.competition_id <= 0) {
+      throw new Error("competition_id no válido.");
+    }
+    return await ctx.db.query("competitions")
+      .withIndex("by_legacy_id", (q) => q.eq("id", args.competition_id)).unique();
+  },
+});
+
+export const registerRobot = internalMutation({
+  args: { competition_id: v.number(), robot_id: v.number(), telegram_id: v.number() },
+  handler: async (ctx, args) => {
+    const competition = await ctx.db.query("competitions")
+      .withIndex("by_legacy_id", (q) => q.eq("id", args.competition_id)).unique();
+    if (!competition || competition.status !== "scheduled") {
+      throw new Error("La competencia no existe o ya no admite inscripciones.");
+    }
+    if (Date.parse(competition.starts_at) <= Date.now()) {
+      throw new Error("La competencia ya comenzó; no admite inscripciones.");
+    }
+    const robot = await ctx.db.query("robots")
+      .withIndex("by_legacy_id", (q) => q.eq("id", args.robot_id)).unique();
+    if (!robot || robot.owner_telegram_id !== args.telegram_id) {
+      throw new Error("El robot no existe o no pertenece a este usuario.");
+    }
+    const existing = await ctx.db.query("competition_robots")
+      .withIndex("by_competition_robot", (q) =>
+        q.eq("competition_id", args.competition_id).eq("robot_id", args.robot_id))
+      .unique();
+    if (existing) return { registered: false, reason: "already_registered" };
+    await ctx.db.insert("competition_robots", {
+      competition_id: args.competition_id, robot_id: args.robot_id, registered_at: now(),
+    });
+    return { registered: true };
+  },
+});
+
+export const listRobots = internalQuery({
+  args: { competition_id: v.number() },
+  handler: async (ctx, args) => {
+    const rows = await ctx.db.query("competition_robots")
+      .withIndex("by_competition", (q) => q.eq("competition_id", args.competition_id))
+      .collect();
+    return await Promise.all(rows.map(async (row) => ({
+      ...row,
+      robot: await ctx.db.query("robots")
+        .withIndex("by_legacy_id", (q) => q.eq("id", row.robot_id)).unique(),
+    })));
+  },
+});

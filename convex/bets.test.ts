@@ -58,6 +58,17 @@ describe("Convex betting and wallet flows", () => {
     expect(winnerBets[0].status).toBe("won");
     expect(loserBets[0].status).toBe("lost");
 
+    const stats = await t.query(internal.bets.getUserBetStats, { user_id: 101 });
+    expect(stats).toMatchObject({
+      total: 1, wins: 1, losses: 0, refunds: 0, open: 0,
+      settled: 1, won_stake: 100, lost_stake: 0, win_rate: 100,
+    });
+    const results = await t.query(internal.matches.listResults, { limit: 10 });
+    expect(results[0]).toMatchObject({
+      match_id: matchId, winner: "Robot Rojo", title: "Robot Rojo vs Robot Azul",
+      game: "GalloFight",
+    });
+
     const commissions = await t.query(internal.bets.getCommissions, {});
     expect(commissions).toEqual({ total: 10, pairs: 1 });
 
@@ -128,4 +139,30 @@ describe("Convex betting and wallet flows", () => {
     const wallet = await t.query(internal.bets.getWallet, { telegram_id: 505 });
     expect(wallet?.balance).toBe(500);
   });
+  it("aggregates user bet statuses and ignores canceled bets", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.users.register, {
+      telegram_id: 606, first_name: "Usuario F",
+    });
+    const matchId = await createMatch(t);
+    await t.run(async (ctx) => {
+      const statuses = ["won", "lost", "refunded", "waiting", "matched", "canceled"];
+      for (let index = 0; index < statuses.length; index++) {
+        await ctx.db.insert("bets", {
+          id: index + 1, match_id: matchId, user_id: 606, robot_side: "A",
+          amount: (index + 1) * 10, status: statuses[index],
+        });
+      }
+    });
+    const stats = await t.query(internal.bets.getUserBetStats, { user_id: 606 });
+    expect(stats).toEqual({
+      user_id: 606, total: 5, wins: 1, losses: 1, refunds: 1, open: 2,
+      settled: 2, won_stake: 10, lost_stake: 20, refunded_stake: 30,
+      open_stake: 90, win_rate: 50,
+    });
+    const history = await t.query(internal.bets.listUserBets, { user_id: 606 });
+    expect(history).toHaveLength(5);
+    expect(history.some(row => row.status === "canceled")).toBe(false);
+  });
+
 });

@@ -1564,6 +1564,13 @@ class Database:
             await db.execute("BEGIN IMMEDIATE")
             req=await (await db.execute("SELECT * FROM payout_requests WHERE id=?",(request_id,))).fetchone()
             if not req: await db.rollback(); return False
+            account = await (await db.execute(
+                "SELECT balance_minor, reserved_minor FROM cash_accounts WHERE user_id=? AND currency=?",
+                (req["user_id"], req["currency"]),
+            )).fetchone()
+            if not account or not 0 <= int(account["balance_minor"]) <= MAX_SAFE_MONEY or not 0 <= int(account["reserved_minor"]) <= int(account["balance_minor"]):
+                await db.rollback()
+                return False
             if action=="approved":
                 if req["status"]!="pending_review": await db.rollback(); return False
                 await db.execute("UPDATE payout_requests SET status='approved',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,review_note=? WHERE id=?", (admin_id,note.strip()[:1000],request_id))

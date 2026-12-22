@@ -553,6 +553,42 @@ http.route({
 });
 
 http.route({
+  path: "/bot/leaderboards/users",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const raw = new URL(request.url).searchParams.get("limit");
+      const limit = raw === null ? undefined : Number(raw);
+      if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)) {
+        return json({ error: "invalid_limit" }, 400);
+      }
+      return json(await ctx.runQuery(internal.bets.getLeaderboard, { limit }));
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/competitions/stats",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const competitionId = Number(new URL(request.url).searchParams.get("competition_id"));
+      if (!Number.isSafeInteger(competitionId) || competitionId <= 0) {
+        return json({ error: "invalid_competition_id" }, 400);
+      }
+      const stats = await ctx.runQuery(internal.competitions.getStats, { competition_id: competitionId });
+      return stats ? json(stats) : json({ error: "not_found" }, 404);
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
   path: "/bot/results/list",
   method: "GET",
   handler: httpAction(async (ctx, request) => {

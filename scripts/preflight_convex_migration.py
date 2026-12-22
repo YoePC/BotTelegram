@@ -133,6 +133,19 @@ def validate_data(data: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
         elif not (0 <= account["reserved_minor"] <= account["balance_minor"] <= MAX_SAFE_INTEGER):
             issues.append({"code": "invalid_cash_account", "table": "cash_accounts"})
 
+    account_keys = {(row.get("user_id"), row.get("currency")) for row in data.get("cash_accounts", [])}
+    for ledger in data.get("cash_ledger", []):
+        if (ledger.get("user_id"), ledger.get("currency")) not in account_keys:
+            issues.append({"code": "cash_ledger_without_account", "table": "cash_ledger"})
+
+    deposit_refs = Counter(
+        (row.get("payment_method_id"), row.get("currency"), row.get("reference"))
+        for row in data.get("deposit_requests", []) if row.get("reference")
+    )
+    for _, count in deposit_refs.items():
+        if count > 1:
+            issues.append({"code": "duplicate_deposit_reference", "table": "deposit_requests", "count": count})
+
     ledger_by_reference = Counter(
         (r.get("reference_type"), r.get("reference_id"), r.get("kind"))
         for r in data.get("cash_ledger", [])
@@ -216,6 +229,7 @@ async def read_appwrite() -> dict[str, list[dict[str, Any]]]:
 
 
 def main() -> None:
+    load_dotenv()
     parser = argparse.ArgumentParser(description="Preflight Convex de solo lectura")
     parser.add_argument("--source", choices=("sqlite", "appwrite"), required=True)
     parser.add_argument("--database", type=Path, default=Path(os.getenv("DATABASE_PATH", "data/robot_arena.db")))

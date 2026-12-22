@@ -382,9 +382,10 @@ class ConvexHTTPClient:
         protected_snapshot = encrypt_payment_details(
             json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))
         )
-        return await self.create_payout_request(
-            user_id, destination_id, amount_minor, protected_snapshot,
-        )
+        return await self.request("POST", "/bot/payouts/create", payload={
+            "user_id": user_id, "destination_id": destination_id,
+            "amount_minor": amount_minor, "encrypted_snapshot": protected_snapshot,
+        })
 
     async def deactivate_payout_destination(self, user_id: int, destination_id: int):
         return await self.request("POST", "/bot/payout-destinations/deactivate", payload={

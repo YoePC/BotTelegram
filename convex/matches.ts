@@ -142,6 +142,8 @@ export const getForBetting = internalQuery({
     return {
       id: match.id, title: match.title, status: match.status,
       scheduled_at: match.scheduled_at, competition_status,
+      robot_a_id: match.robot_a_id, robot_b_id: match.robot_b_id,
+      winner_robot_id: match.winner_robot_id,
     };
   },
 });

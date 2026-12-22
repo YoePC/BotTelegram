@@ -1486,8 +1486,9 @@ async def run_user_bot(settings, db) -> None:
             await callback.answer("Tipo no válido.", show_alert=True)
             return
         payout_drafts[callback.from_user.id] = {"kind": kind, "step": "holder"}
+        steps = "2" if kind == "zelle" else "4"
         await callback.message.answer(
-            "➕ REGISTRAR DESTINO · PASO 1 DE 3\n\n"
+            f"➕ REGISTRAR {'ZELLE' if kind == 'zelle' else 'CUENTA BANCARIA'} · PASO 1 DE {steps}\n\n"
             "Escribe el nombre completo del titular (2 a 100 caracteres).\n"
             "Debe coincidir con el titular de la cuenta.\n\nEscribe /cancelar para salir."
         )

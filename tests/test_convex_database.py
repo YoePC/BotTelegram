@@ -11,6 +11,8 @@ class FakeConvexDatabase(ConvexDatabase):
 
     def _request_sync(self, method, path, *, payload=None, params=None):
         self.calls.append((method, path, payload, params))
+        if path == "/bot/payouts/create":
+            return {"request_id": 77}
         if path.endswith("/create"):
             return {"competition_id": 31}
         if path.endswith("/status"):
@@ -37,8 +39,6 @@ class FakeConvexDatabase(ConvexDatabase):
                 "id": 12, "user_id": 123, "kind": "zelle", "currency": "USD",
                 "encrypted_details": "ciphertext", "holder_name": "Titular",
             }]
-        if path == "/bot/payouts/create":
-            return {"request_id": 77}
         if path.endswith("/get"):
             return {
                 "id": 12, "user_id": 123, "kind": "zelle", "currency": "USD",

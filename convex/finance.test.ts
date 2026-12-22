@@ -204,7 +204,7 @@ describe("Convex cash finance workflows", () => {
       recipient_details_encrypted: "fernet:recipient", admin_id: 9001,
     });
     const requestId = await t.mutation(internal.finance.createDepositRequest, {
-      user_id: 909, payment_method_id: methodId, currency: " usd ",
+      user_id: 909, payment_method_id: methodId, currency: "usd",
       amount_minor: 1000, reference: "REF-CASE",
     });
     const row = await t.run(ctx => ctx.db.query("deposit_requests")

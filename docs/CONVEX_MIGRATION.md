@@ -453,3 +453,44 @@ python -m unittest discover -s tests -v
 ```
 
 La compatibilidad está implementada y cubierta por pruebas unitarias nuevas; debe considerarse validada solo después de ejecutar estos comandos en el entorno local y revisar sus resultados.
+
+
+### Decimocuarta entrega: integridad y recuperación del ledger
+
+Se endurecieron las validaciones monetarias para mantener el mismo rango entero seguro en Python y Convex (máximo `9,007,199,254,740,991` unidades menores):
+- Las consultas de saldo rechazan cuentas con importes fuera del rango, negativos, reservas negativas o reservas superiores al balance. También detectan más de una cuenta para el mismo usuario/moneda.
+- Verificar depósitos comprueba el saldo actual y el resultado de la suma antes de acreditar. Si la suma no es segura, la transacción falla completa: el depósito permanece pendiente y no se agrega movimiento al ledger.
+- Crear retiros valida balance, reserva y suma de la nueva reserva antes de escribir.
+- Revisar retiros valida la integridad de la cuenta antes de aprobar, liberar o confirmar el pago.
+- SQLite y Appwrite rechazan importes nuevos fuera del rango compatible con Convex.
+
+#### Convención contable del ledger
+
+Para cada usuario y moneda, la conciliación esperada se calcula por tipo de movimiento:
+- `balance_minor = SUM(deposit_credit.amount_minor) + SUM(payout_paid.amount_minor)`. Los pagos confirmados ya se guardan con importe negativo.
+- `reserved_minor = -SUM(payout_reserve.amount_minor) - SUM(payout_release.amount_minor) - SUM(payout_paid.amount_minor)`. La reserva se crea con importe negativo; liberaciones son positivas y pagos confirmados negativos.
+- `available_minor = balance_minor - reserved_minor`.
+
+Los movimientos `payout_reserve` y `payout_release` no cambian el balance principal. No se debe reconstruir ni corregir automáticamente una cuenta en producción: primero hay que comparar ledger, cuentas y estados de solicitudes, investigar cualquier diferencia y aprobar una reparación explícita con auditoría.
+
+#### Garantías y límites
+
+- SQLite mantiene la creación de cuenta única por usuario/moneda, la clave de idempotencia única y las operaciones financieras dentro de transacciones de escritura.
+- Appwrite tiene índices únicos para cuenta y clave de idempotencia, y las operaciones compuestas usan transacciones. El bloqueo del adaptador es local al proceso; mantener una sola instancia escritora del bot. La detección de referencias de depósitos se hace dentro de esa transacción, pero el esquema actual no tiene un índice único compuesto para referencias. Si se despliegan varios escritores, antes debe limpiarse cualquier duplicado histórico y añadirse esa restricción en Appwrite.
+- Convex no ofrece índices únicos declarativos. Las mutations consultan las cuentas y claves de idempotencia dentro de la misma mutation; sus escrituras son atómicas y concurrentes se reintentan según el control de concurrencia de Convex. Los índices del esquema permiten comprobar y detectar duplicados.
+- Una mutation/transaction evita estados parciales cuando falla el proceso durante una operación: se confirman conjuntamente la solicitud, la cuenta, el ledger y la auditoría. No se debe dividir una transición financiera en llamadas independientes.
+- Los tests nuevos cubren balances fuera de rango, rechazo de crédito que excedería la precisión segura y rollback sin cambio de estado ni movimiento parcial.
+
+Validación local después de actualizar:
+
+```powershell
+git pull origin convexMigration
+npx convex dev
+npm run typecheck
+npm run test:convex
+python -m py_compile bot/database.py bot/appwrite_database.py tests/test_deposit_requests.py tests/test_appwrite_database.py
+python -m unittest tests.test_deposit_requests tests.test_appwrite_database -v
+python -m unittest discover -s tests -v
+```
+
+Esta entrega no ejecuta conciliaciones contra datos reales, no repara saldos, no migra datos y no activa Convex. Mantener el backend actual hasta revisar todos los resultados.

@@ -187,6 +187,72 @@ export const deactivatePayoutDestination = internalMutation({
   },
 });
 
+
+export const listFinancialHistory = internalQuery({
+  args: { user_id: v.number(), kind: v.optional(v.string()), status: v.optional(v.string()),
+    currency: v.optional(v.string()), limit: v.optional(v.number()), offset: v.optional(v.number()) },
+  handler: async (ctx, a) => {
+    if (!validId(a.user_id)) throw new Error("Usuario no válido.");
+    const kind = a.kind ?? "all", status = a.status ?? "all", currency = a.currency ?? "all";
+    if (!["all","deposit","payout"].includes(kind)) throw new Error("Tipo no válido.");
+    if (!["all","pending_review","verified","rejected","approved","paid","cancelled"].includes(status)) throw new Error("Estado no válido.");
+    if (!["all","USD","DOP","CUP"].includes(currency)) throw new Error("Moneda no válida.");
+    const [deposits, payouts] = await Promise.all([
+      kind === "payout" ? Promise.resolve([]) : ctx.db.query("deposit_requests").withIndex("by_user", q => q.eq("user_id", a.user_id)).collect(),
+      kind === "deposit" ? Promise.resolve([]) : ctx.db.query("payout_requests").withIndex("by_user", q => q.eq("user_id", a.user_id)).collect(),
+    ]);
+    const items = [
+      ...deposits.filter((x: any) => x.user_id === a.user_id).map((x: any) => ({ ...x, kind: "deposit", event_at: x.created_at ?? "" })),
+      ...payouts.filter((x: any) => x.user_id === a.user_id).map((x: any) => ({ ...x, kind: "payout", event_at: x.requested_at ?? "" })),
+    ].filter((x: any) => (status === "all" || x.status === status) && (currency === "all" || x.currency === currency))
+      .sort((x: any,y: any) => String(y.event_at).localeCompare(String(x.event_at)) || y.id-x.id);
+    const offset = Math.max(0, Math.floor(a.offset ?? 0));
+    const limit = Math.max(1, Math.min(20, Math.floor(a.limit ?? 8)));
+    return items.slice(offset, offset + limit + 1).map(({ destination_snapshot, ...row }: any) => row);
+  },
+});
+
+export const getFinancialHistoryItem = internalQuery({
+  args: { user_id: v.number(), kind: v.string(), request_id: v.number() },
+  handler: async (ctx, a) => {
+    if (!validId(a.user_id) || !validId(a.request_id) || !["deposit","payout"].includes(a.kind)) return null;
+    const table = a.kind === "deposit" ? "deposit_requests" : "payout_requests";
+    const row = await ctx.db.query(table).withIndex("by_legacy_id", q => q.eq("id", a.request_id)).unique();
+    if (!row || row.user_id !== a.user_id) return null;
+    const { destination_snapshot, ...safeRow } = row as any;
+    return { ...safeRow, kind: a.kind };
+  },
+});
+
+export const searchFinancialHistory = internalQuery({
+  args: { query: v.string(), limit: v.optional(v.number()) },
+  handler: async (ctx, a) => {
+    const value = a.query.trim();
+    if (!value || value.length > 32) return [];
+    const limit = Math.max(1, Math.min(20, Math.floor(a.limit ?? 10)));
+    if (/^[DR][0-9]+$/i.test(value)) {
+      const kind = value[0].toUpperCase() === "D" ? "deposit" : "payout";
+      const table = kind === "deposit" ? "deposit_requests" : "payout_requests";
+      const row = await ctx.db.query(table).withIndex("by_legacy_id", q => q.eq("id", Number(value.slice(1)))).unique();
+      if (!row) return [];
+      const { destination_snapshot, ...safeRow } = row as any;
+      return [{ ...safeRow, kind }];
+    }
+    if (!/^[0-9]+$/.test(value)) return [];
+    const userId = Number(value);
+    if (!validId(userId)) return [];
+    const [deposits, payouts] = await Promise.all([
+      ctx.db.query("deposit_requests").withIndex("by_user", q => q.eq("user_id", userId)).collect(),
+      ctx.db.query("payout_requests").withIndex("by_user", q => q.eq("user_id", userId)).collect(),
+    ]);
+    return [
+      ...deposits.map((x: any) => ({ ...x, kind: "deposit", event_at: x.created_at ?? "" })),
+      ...payouts.map((x: any) => ({ ...x, kind: "payout", event_at: x.requested_at ?? "" })),
+    ].sort((x: any,y: any) => String(y.event_at).localeCompare(String(x.event_at)) || y.id-x.id)
+      .slice(0, limit).map(({ destination_snapshot, ...row }: any) => row);
+  },
+});
+
 export const getCashBalance = internalQuery({
   args: { user_id: v.number(), currency: v.string() },
   handler: async (ctx, a) => {

@@ -5,13 +5,18 @@
   "scripts": {
     "dev": "convex dev",
     "deploy": "convex deploy",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:convex": "vitest run",
+    "test:convex:watch": "vitest"
   },
   "dependencies": {
     "convex": "^1.52.0"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@edge-runtime/vm": "^5.0.0",
+    "convex-test": "^0.0.67",
     "typescript": "^5.8.3",
-    "@types/node": "^22.20.8"
+    "vitest": "^3.2.4"
   }
 }

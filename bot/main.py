@@ -1338,41 +1338,16 @@ async def run_user_bot(settings, db) -> None:
             "",
             "🧾 OPERACIONES RECIENTES",
         ])
-        deposits = [
-            item for item in await db.list_deposit_requests(limit=100)
-            if int(item["user_id"]) == int(user_id)
-        ]
-        payouts = [
-            item for item in await db.list_payout_requests(limit=100)
-            if int(item["user_id"]) == int(user_id)
-        ]
-        activity = [
-            (str(item.get("created_at") or ""), int(item["id"]), "Depósito", item)
-            for item in deposits
-        ] + [
-            (str(item.get("requested_at") or ""), int(item["id"]), "Retiro", item)
-            for item in payouts
-        ]
-        activity.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
-        labels = {
-            "pending_review": "🟡 En revisión",
-            "verified": "🟢 Verificado",
-            "rejected": "🔴 Rechazado",
-            "approved": "🔵 Aprobado · falta pagar",
-            "paid": "🟢 Pagado",
-            "cancelled": "⚪ Cancelado",
-        }
-        if not activity:
-            lines.append("Todavía no tienes depósitos ni retiros registrados.")
-        for _, ident, kind, item in activity[:8]:
-            amount = int(item["amount_minor"])
+        recent = await db.list_financial_history(user_id, limit=5)
+        labels = {"pending_review": "🟡 En revisión", "verified": "🟢 Verificado", "rejected": "🔴 Rechazado", "approved": "🔵 Aprobado · falta pagar", "paid": "🟢 Pagado", "cancelled": "⚪ Cancelado"}
+        if not recent: lines.append("Todavía no tienes depósitos ni retiros registrados.")
+        for item in recent[:5]:
+            amount = int(item["amount_minor"]); kind_label = "Depósito" if item["kind"] == "deposit" else "Retiro"
             date = str(item.get("created_at") or item.get("requested_at") or "Fecha no disponible")
-            lines.append(
-                f"#{ident} · {kind} · {amount // 100}.{amount % 100:02d} {item['currency']}\n"
-                f"{labels.get(item['status'], item['status'])} · {date[:16]}"
-            )
+            lines.append(f"#{item['id']} · {kind_label} · {amount // 100}.{amount % 100:02d} {item['currency']}\\n{labels.get(item['status'], item['status'])} · {date[:16]}")
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="💸 Solicitar retiro", callback_data="cash:withdraw")],
+            [InlineKeyboardButton(text="📚 Historial financiero completo", callback_data="finance:history:all:all:all:0")],
             [InlineKeyboardButton(text="💳 Mis destinos de cobro", callback_data="profile:payouts")],
             [InlineKeyboardButton(text="🔄 Actualizar", callback_data="finance:home")],
             [InlineKeyboardButton(text="⬅️ Volver al perfil", callback_data="profile:back")],
@@ -1397,6 +1372,67 @@ async def run_user_bot(settings, db) -> None:
             return
         await show_user_finances(callback, callback.from_user.id, edit=True)
         await callback.answer()
+
+
+    async def show_financial_history(target, user_id: int, kind: str = "all", status: str = "all", currency: str = "all", offset: int = 0) -> None:
+        items = await db.list_financial_history(user_id, kind, status, currency, limit=8, offset=offset)
+        has_more, page_items = len(items) > 8, items[:8]
+        labels = {"pending_review": "🟡 En revisión", "verified": "🟢 Verificado", "rejected": "🔴 Rechazado", "approved": "🔵 Aprobado · falta pagar", "paid": "🟢 Pagado", "cancelled": "⚪ Cancelado"}
+        lines = ["📚 HISTORIAL FINANCIERO", "━━━━━━━━━━━━━━━━━━━━", f"Tipo: {kind if kind != 'all' else 'Todos'} · Estado: {status if status != 'all' else 'Todos'} · Moneda: {currency if currency != 'all' else 'Todas'}", ""]
+        rows = [
+            [InlineKeyboardButton(text=label, callback_data=f"finance:history:{value}:{status}:{currency}:0") for label, value in (("Todos", "all"), ("Depósitos", "deposit"), ("Retiros", "payout"))],
+            [InlineKeyboardButton(text=value, callback_data=f"finance:history:{kind}:{status}:{value}:0") for value in ("all", "USD", "DOP", "CUP")],
+            [InlineKeyboardButton(text="Todos los estados", callback_data=f"finance:history:{kind}:all:{currency}:0"), InlineKeyboardButton(text="En revisión", callback_data=f"finance:history:{kind}:pending_review:{currency}:0")],
+        ]
+        if not page_items: lines.append("No hay operaciones con estos filtros.")
+        for item in page_items:
+            amount = int(item["amount_minor"]); label = "Depósito" if item["kind"] == "deposit" else "Retiro"
+            date = str(item.get("created_at") or item.get("requested_at") or "Fecha no disponible")
+            lines.append(f"#{item['id']} · {label} · {amount // 100}.{amount % 100:02d} {item['currency']}\\n{labels.get(item['status'], item['status'])} · {date[:16]}")
+            rows.append([InlineKeyboardButton(text=f"🔎 Ver {label.lower()} #{item['id']}", callback_data=f"finance:item:{item['kind']}:{item['id']}:{kind}:{status}:{currency}:{offset}")])
+        nav = []
+        if offset > 0: nav.append(InlineKeyboardButton(text="⬅️ Anterior", callback_data=f"finance:history:{kind}:{status}:{currency}:{max(0, offset-8)}"))
+        if has_more: nav.append(InlineKeyboardButton(text="Siguiente ➡️", callback_data=f"finance:history:{kind}:{status}:{currency}:{offset+8}"))
+        if nav: rows.append(nav)
+        rows.append([InlineKeyboardButton(text="⬅️ Mi panel financiero", callback_data="finance:home")])
+        await edit_message_if_changed(target.message, "\\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+
+    @dp.callback_query(F.data.startswith("finance:history:"))
+    async def user_financial_history_callback(callback: CallbackQuery) -> None:
+        if not callback.from_user or not callback.message or not callback.data: await callback.answer(); return
+        try:
+            _, _, kind, status, currency, raw_offset = callback.data.split(":")
+            offset = int(raw_offset)
+            await show_financial_history(callback, callback.from_user.id, kind, status, currency, offset)
+        except (ValueError, TypeError): await callback.answer("Filtro no válido.", show_alert=True); return
+        await callback.answer()
+
+    @dp.callback_query(F.data.startswith("finance:item:"))
+    async def user_financial_history_detail(callback: CallbackQuery) -> None:
+        if not callback.from_user or not callback.message or not callback.data: await callback.answer(); return
+        try:
+            _, _, kind, raw_id, filter_kind, status, currency, raw_offset = callback.data.split(":")
+            request_id = parse_positive_callback_int(raw_id); offset = int(raw_offset)
+            if request_id is None or offset < 0: raise ValueError
+            item = await db.get_financial_history_item(callback.from_user.id, kind, request_id)
+        except (ValueError, TypeError): await callback.answer("Movimiento no válido.", show_alert=True); return
+        if not item: await callback.answer("No se encontró esa operación.", show_alert=True); return
+        amount = int(item["amount_minor"]); label = "DEPÓSITO" if kind == "deposit" else "RETIRO"
+        date = item.get("created_at") or item.get("requested_at") or "No disponible"
+        lines = [f"🧾 {label} #{request_id}", "━━━━━━━━━━━━━━━━━━━━", f"Importe: {amount // 100}.{amount % 100:02d} {item['currency']}", f"Estado: {item['status']}", f"Fecha de solicitud: {date}"]
+        if item.get("reviewed_at"): lines.append(f"Fecha de revisión: {item['reviewed_at']}")
+        if kind == "deposit": lines.append(f"Referencia aportada: {item.get('reference') or 'No indicada'}")
+        if kind == "payout":
+            if item.get("paid_at"): lines.append(f"Fecha de pago: {item['paid_at']}")
+            if item.get("payment_reference"): lines.append(f"Referencia externa: {item['payment_reference']}")
+        if item.get("review_note"): lines.append(f"Nota administrativa: {item['review_note'][:500]}")
+        lines.extend(["", "Este historial no incluye puntos de la billetera virtual."])
+        await edit_message_if_changed(callback.message, "\\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="⬅️ Volver al historial", callback_data=f"finance:history:{filter_kind}:{status}:{currency}:{offset}")],
+            [InlineKeyboardButton(text="📊 Mi panel financiero", callback_data="finance:home")],
+        ]))
+        await callback.answer()
+
 
     @dp.callback_query(F.data == "cash:withdraw")
     async def begin_cash_withdrawal(callback: CallbackQuery) -> None:

@@ -475,6 +475,24 @@ class AppwriteDatabaseTests(unittest.TestCase):
         asyncio.run(run())
 
 
+
+    def test_appwrite_financial_history_filters_and_searches(self):
+        async def run():
+            await self.db.register_user(909, "history", "History User")
+            method = await self.db.create_payment_method("Transfer", "transferencia", "USD", "Pay", "Owner", "account", 9001)
+            first = await self.db.create_deposit_request(909, method, "USD", 1200, "HIST-A")
+            second = await self.db.create_deposit_request(909, method, "USD", 2400, "HIST-B")
+            await self.db.review_deposit_request(first, "verified", 9001)
+            page = await self.db.list_financial_history(909, limit=1)
+            self.assertEqual(len(page), 2)
+            verified = await self.db.list_financial_history(909, status="verified", currency="USD")
+            self.assertEqual([row["id"] for row in verified], [first])
+            self.assertIsNone(await self.db.get_financial_history_item(910, "deposit", second))
+            self.assertEqual((await self.db.get_financial_history_item(909, "deposit", second))["reference"], "HIST-B")
+            self.assertEqual((await self.db.search_financial_history(f"D{first}"))[0]["id"], first)
+            self.assertEqual(len(await self.db.search_financial_history("909")), 2)
+        asyncio.run(run())
+
 class BettingTimeTests(unittest.TestCase):
     def test_only_future_scheduled_times_accept_bets(self):
         from datetime import datetime

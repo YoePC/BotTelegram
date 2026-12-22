@@ -11,7 +11,7 @@ class FakeConvexClient(ConvexHTTPClient):
 
     def _request_sync(self, method, path, *, payload=None, params=None):
         self.calls.append((method, path, payload, params))
-        return {"ok": True}
+        return {"count": 7} if path.endswith("/count") else {"ok": True}
 
 
 class ConvexHTTPClientTests(unittest.IsolatedAsyncioTestCase):

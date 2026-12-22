@@ -41,7 +41,7 @@ class ConvexDatabaseCompatibilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await db.create_competition("Copa", "", "2026-12-23T10:00:00Z",
                                                      "2026-12-24T10:00:00Z", 9001), 31)
         self.assertTrue(await db.set_competition_status(31, "active", 9001))
-        self.assertTrue(await db.set_user_banned(123, True, 9001))
+        self.assertTrue(await db.set_user_banned(123, True))
         self.assertEqual(await db.get_admin_commissions(), {"total": 75, "pairs": 4})
         self.assertEqual([call[1] for call in db.calls], [
             "/bot/admin/competitions/create", "/bot/admin/competitions/status",

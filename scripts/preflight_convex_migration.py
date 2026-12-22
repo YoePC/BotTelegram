@@ -121,11 +121,11 @@ def validate_data(data: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
 
     for table, rows in data.items():
         for row in rows:
-            if table in {"deposit_requests", "payout_requests"} and row.get("amount_minor") is not None and row["amount_minor"] <= 0:
+            if table in {"deposit_requests", "payout_requests"} and isinstance(row.get("amount_minor"), int) and not isinstance(row.get("amount_minor"), bool) and row["amount_minor"] <= 0:
                 issues.append({"code": "non_positive_amount", "table": table})
-            if table == "wallets" and row.get("balance") is not None and row["balance"] < 0:
+            if table == "wallets" and isinstance(row.get("balance"), int) and not isinstance(row.get("balance"), bool) and row["balance"] < 0:
                 issues.append({"code": "negative_wallet_balance", "table": table})
-            if table == "bets" and row.get("amount") is not None and (row["amount"] < 10 or row["amount"] % 10 != 0):
+            if table == "bets" and isinstance(row.get("amount"), int) and not isinstance(row.get("amount"), bool) and (row["amount"] < 10 or row["amount"] % 10 != 0):
                 issues.append({"code": "invalid_bet_amount", "table": table})
             if table == "cash_ledger" and row.get("amount_minor") == 0:
                 issues.append({"code": "zero_ledger_movement", "table": table})

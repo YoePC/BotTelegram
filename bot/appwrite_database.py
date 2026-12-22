@@ -895,6 +895,42 @@ class AppwriteDatabase:
             await self._audit(admin_id, "review_deposit_request", request_id, status, tx)
         return True
 
+
+    async def list_financial_history(self, user_id: int, kind: str = "all", status: str = "all", currency: str = "all", limit: int = 8, offset: int = 0) -> list[dict[str, Any]]:
+        if kind not in {"all", "deposit", "payout"}: raise ValueError("Tipo no válido.")
+        if status not in {"all", "pending_review", "verified", "rejected", "approved", "paid", "cancelled"}: raise ValueError("Estado no válido.")
+        if currency not in {"all", "USD", "DOP", "CUP"}: raise ValueError("Moneda no válida.")
+        deposits = [] if kind == "payout" else await self._query_rows("deposit_requests", {"user_id": user_id})
+        payouts = [] if kind == "deposit" else await self._query_rows("payout_requests", {"user_id": user_id})
+        items = [{**r, "kind": "deposit", "event_at": r.get("created_at", "")} for r in deposits] + [{**r, "kind": "payout", "event_at": r.get("requested_at", "")} for r in payouts]
+        if status != "all": items = [x for x in items if x.get("status") == status]
+        if currency != "all": items = [x for x in items if x.get("currency") == currency]
+        items.sort(key=lambda x: (str(x.get("event_at") or ""), int(x["id"]), x["kind"]), reverse=True)
+        start = max(0, int(offset))
+        return items[start:start + max(1, min(int(limit), 20)) + 1]
+
+    async def get_financial_history_item(self, user_id: int, kind: str, request_id: int) -> dict[str, Any] | None:
+        if kind not in {"deposit", "payout"}: raise ValueError("Tipo no válido.")
+        table = "deposit_requests" if kind == "deposit" else "payout_requests"
+        rows = await self._query_rows(table, {"id": request_id, "user_id": user_id})
+        return ({**rows[0], "kind": kind} if rows else None)
+
+    async def search_financial_history(self, query: str, limit: int = 10) -> list[dict[str, Any]]:
+        value = query.strip()
+        if not value or len(value) > 32: return []
+        if value[:1].upper() in {"D", "R"} and value[1:].isascii() and value[1:].isdecimal():
+            kind = "deposit" if value[0].upper() == "D" else "payout"
+            table = "deposit_requests" if kind == "deposit" else "payout_requests"
+            rows = await self._query_rows(table, {"id": int(value[1:])})
+            return [{**rows[0], "kind": kind}] if rows else []
+        if not value.isascii() or not value.isdecimal() or not 1 <= int(value) <= 9_223_372_036_854_775_807: return []
+        user_id = int(value)
+        deposits = await self._query_rows("deposit_requests", {"user_id": user_id})
+        payouts = await self._query_rows("payout_requests", {"user_id": user_id})
+        items = [{**r, "kind": "deposit"} for r in deposits] + [{**r, "kind": "payout"} for r in payouts]
+        items.sort(key=lambda x: (str(x.get("created_at") or x.get("requested_at") or ""), int(x["id"])), reverse=True)
+        return items[:max(1, min(int(limit), 20))]
+
     async def get_cash_balance(self, user_id: int, currency: str) -> dict[str, int]:
         if currency not in {"USD", "DOP", "CUP"}: raise ValueError("Moneda no válida.")
         rows = await self._query_rows("cash_accounts", {"user_id": user_id, "currency": currency})

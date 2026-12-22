@@ -100,6 +100,34 @@ Orden recomendado:
 
 Las funciones públicas deben validar todos los argumentos y la identidad del usuario. Las funciones administrativas sensibles deben ser internas o exigir una autorización verificada en el servidor. No confiar en un `admin_id` enviado por el cliente Python sin validar que esté autorizado.
 
+
+#### Cuarta entrega: billetera virtual y mercado de apuestas
+
+Se añadió `convex/bets.ts` con mutations transaccionales para crear apuestas pendientes, aumentarlas y aceptar una apuesta concreta por el mismo importe y el lado opuesto. No existe emparejamiento automático: la apuesta permanece en espera hasta que otro usuario la acepta. También se añadieron consultas para listar apuestas abiertas, agrupar el mercado por lado/importe, consultar las apuestas de un usuario, consultar su billetera y obtener las comisiones acumuladas.
+
+Las operaciones de apuesta:
+- Exigen que el combate siga programado y que la fecha no haya llegado; las fechas sin zona horaria se interpretan en `America/Havana`, igual que el backend Python.
+- Exigen que la competencia asociada continúe en inscripción.
+- Validan importe mínimo de 10 puntos y múltiplos de 10.
+- Impiden que un usuario apueste dos veces en el mismo combate o acepte su propia apuesta.
+- Descuentan saldo y registran el movimiento en el mismo commit que crea/acepta/aumenta la apuesta.
+- Rechazan usuarios bloqueados y no crean saldos nuevos al apostar.
+
+Nuevas rutas privadas:
+
+| Método | Ruta | Operación |
+|---|---|---|
+| GET | `/bot/wallet/get?telegram_id=...` | Consulta saldo y fecha de agotamiento |
+| POST | `/bot/bets/place` | Crea apuesta pendiente y descuenta puntos |
+| POST | `/bot/bets/raise` | Aumenta una apuesta pendiente |
+| GET | `/bot/bets/open?match_id=...` | Lista apuestas esperando rival |
+| POST | `/bot/bets/accept` | Acepta una apuesta existente por el mismo importe |
+| GET | `/bot/bets/market?match_id=...` | Agrupa apuestas abiertas por lado e importe |
+| GET | `/bot/bets/user?user_id=...&limit=20` | Historial de apuestas del usuario |
+| GET | `/bot/admin/bets/commissions?admin_id=...` | Total de comisiones; exige administrador configurado |
+
+Esta entrega aún no activa el adaptador Convex en Python. Antes de migrar hay que probar mutations con datos aislados y comparar cada transición con SQLite/Appwrite, especialmente aceptación concurrente, doble aceptación, saldo agotado, reembolso de apuesta sin rival, empate/cancelación y liquidación de parejas. No cambiar `STORAGE_BACKEND` ni importar saldos todavía.
+
 ### Fase 3 — Importador y reconciliación
 - Crear exportaciones de solo lectura desde SQLite/Appwrite.
 - Importar primero a un deployment Convex de desarrollo.

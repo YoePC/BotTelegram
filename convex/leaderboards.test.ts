@@ -114,6 +114,10 @@ describe("leaderboards and competition statistics", () => {
     });
     const decided = await create(robotA, robotB);
     expect(await t.mutation(internal.matches.publishResult, {
+      match_id: Number(decided), winner: "Robo A", details: "Falta el ID del ganador",
+      admin_id: 999,
+    })).toBe("invalid_winner");
+    expect(await t.mutation(internal.matches.publishResult, {
       match_id: Number(decided), winner: "Robo A", winner_robot_id: robotA,
       details: "Victoria", admin_id: 999,
     })).toBe("ok");

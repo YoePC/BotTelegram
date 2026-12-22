@@ -130,7 +130,7 @@ async function buildRobotLeaderboard(ctx: any, competitionId?: number, limit = 1
     }
     const result: any = resultByMatch.get(match.id);
     if (!result) continue;
-    const parts = String(match.title).split(/\\s+vs\\.?\\s+/i);
+    const parts = String(match.title).split(/\s+vs\.?\s+/i);
     if (parts.length !== 2) continue;
     const left = parts[0].trim().toLocaleLowerCase();
     const right = parts[1].trim().toLocaleLowerCase();
@@ -211,7 +211,7 @@ export const getProfile = internalQuery({
           continue;
         }
       } else {
-        const parts = match.title.split(/\\s+vs\\.?\\s+/i);
+        const parts = match.title.split(/\s+vs\.?\s+/i);
         if (parts.length !== 2) continue;
         const left = parts[0].trim().toLocaleLowerCase();
         const right = parts[1].trim().toLocaleLowerCase();
@@ -267,7 +267,7 @@ export const getGlobalRanking = internalQuery({
         winner.played++; winner.wins++; winner.points += 3;
         loser.played++; loser.losses++;
       } else {
-        const parts = match.title.split(/\\s+vs\\.?\\s+/i);
+        const parts = match.title.split(/\s+vs\.?\s+/i);
         if (parts.length !== 2) continue;
         const left = parts[0].trim().toLocaleLowerCase(), right = parts[1].trim().toLocaleLowerCase();
         const winnerName = String(result.winner ?? "").trim().toLocaleLowerCase();

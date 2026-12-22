@@ -205,12 +205,10 @@ export const getProfile = internalQuery({
       let participant = false, won = false;
       if (match.robot_a_id !== undefined || match.robot_b_id !== undefined) {
         if (match.robot_a_id !== args.robot_id && match.robot_b_id !== args.robot_id) continue;
-        if (result.winner_robot_id !== undefined) {
-          participant = true;
-          won = result.winner_robot_id === args.robot_id;
-        } else {
-          continue;
-        }
+        if (result.winner_robot_id === undefined ||
+            ![match.robot_a_id, match.robot_b_id].includes(result.winner_robot_id)) continue;
+        participant = true;
+        won = result.winner_robot_id === args.robot_id;
       } else {
         const parts = match.title.split(/\s+vs\.?\s+/i);
         if (parts.length !== 2) continue;

@@ -99,7 +99,7 @@ class ConvexPreflightTests(unittest.TestCase):
         sqlite_data = self.empty_data()
         appwrite_data = self.empty_data()
         sqlite_data["users"] = [{"telegram_id": 42, "is_banned": 0, "username": None}]
-        appwrite_data["users"] = [{"telegram_id": 42, "is_banned": False, "_row_id": "42"}]
+        appwrite_data["users"] = [{"id": "technical-row-id", "telegram_id": 42, "is_banned": False, "_row_id": "42"}]
         report = compare_snapshots(sqlite_data, appwrite_data)
         self.assertEqual(report["status"], "PASS")
         self.assertEqual(report["tables"]["users"]["changed_records"], 0)

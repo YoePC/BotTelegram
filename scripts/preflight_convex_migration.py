@@ -4,6 +4,7 @@ No importa, corrige ni modifica datos. Los detalles cifrados nunca se imprimen.
 Uso:
     python -m scripts.preflight_convex_migration --source sqlite
     python -m scripts.preflight_convex_migration --source appwrite
+    python -m scripts.preflight_convex_migration --compare
     python -m scripts.preflight_convex_migration --source sqlite --report preflight.json
 """
 from __future__ import annotations

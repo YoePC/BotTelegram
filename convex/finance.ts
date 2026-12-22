@@ -222,6 +222,18 @@ export const getPayoutRequestForAdmin = internalQuery({
     .withIndex("by_legacy_id", q => q.eq("id", a.request_id)).unique(),
 });
 
+
+export const auditPayoutRequestAccess = internalMutation({
+  args: { request_id: v.number(), admin_id: v.number() },
+  handler: async (ctx, a) => {
+    const row = await ctx.db.query("payout_requests").withIndex("by_legacy_id", q => q.eq("id", a.request_id)).unique();
+    if (!row) return false;
+    await audit(ctx, a.admin_id, "view_payout_request_destination", row.id,
+      "Consulta del destino asociado a una solicitud de retiro");
+    return true;
+  },
+});
+
 export const reviewPayoutRequest = internalMutation({
   args: { request_id: v.number(), admin_id: v.number(), action: v.string(),
     note: v.optional(v.string()), payment_reference: v.optional(v.string()) },

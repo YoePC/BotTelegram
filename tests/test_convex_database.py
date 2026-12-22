@@ -108,6 +108,30 @@ class ConvexDatabaseCompatibilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(db.calls[1][1], "/bot/payouts/create")
         self.assertEqual(db.calls[1][2]["encrypted_snapshot"], "snapshot-cipher")
 
+    async def test_bot_handler_methods_are_exposed_by_compatibility_adapter(self):
+        db = FakeConvexDatabase()
+        await db.register_user(123, "gallo", "Gallo")
+        await db.list_competition_robots(31)
+        await db.list_matches(limit=12, include_all=True)
+        await db.list_competition_matches(31)
+        await db.list_streams(limit=9)
+        await db.get_wallet(123)
+        await db.place_bet(44, 123, "A", 100)
+        await db.raise_bet(8, 123, 200)
+        await db.list_open_bets(44)
+        await db.accept_bet(8, 123)
+        await db.get_bet_market(44)
+        await db.list_user_bets(123, limit=7)
+        await db.list_results(limit=6)
+        await db.list_payment_methods(active_only=True)
+        self.assertEqual([call[1] for call in db.calls], [
+            "/bot/users/register", "/bot/competitions/robots", "/bot/matches/list",
+            "/bot/competitions/matches", "/bot/matches/streams", "/bot/wallet/get",
+            "/bot/bets/place", "/bot/bets/raise", "/bot/bets/open", "/bot/bets/accept",
+            "/bot/bets/market", "/bot/bets/user", "/bot/results/list",
+            "/bot/payment-methods/list",
+        ])
+
     async def test_initialize_is_noop_and_does_not_select_backend(self):
         db = FakeConvexDatabase()
         self.assertIsNone(await db.initialize())

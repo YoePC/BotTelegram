@@ -870,7 +870,7 @@ class AppwriteDatabase:
     ) -> int:
         currency = currency.upper()
         reference = reference.strip()
-        if currency not in {"USD", "DOP", "CUP"} or amount_minor <= 0:
+        if currency not in {"USD", "DOP", "CUP"} or isinstance(amount_minor, bool) or not isinstance(amount_minor, int) or not 0 < amount_minor <= MAX_SAFE_MONEY:
             raise ValueError("Moneda o importe no válido.")
         if not reference or len(reference) > 160:
             raise ValueError("La referencia es obligatoria y debe tener 160 caracteres o menos.")

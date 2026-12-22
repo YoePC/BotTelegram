@@ -282,9 +282,27 @@ class ConvexHTTPClient:
         })
 
     async def get_payout_request_for_admin(self, request_id: int, admin_id: int):
-        return await self.request("GET", "/bot/admin/payouts/get", params={
+        """Obtiene el detalle auditado y descifra el snapshot solo en el servicio Python."""
+        row = await self.request("GET", "/bot/admin/payouts/get", params={
             "request_id": request_id, "admin_id": admin_id,
         })
+        if not isinstance(row, dict):
+            return row
+        protected = row.get("destination_snapshot")
+        if isinstance(protected, str) and protected:
+            from bot.payment_security import decrypt_payment_details
+            decoded = decrypt_payment_details(protected)
+            try:
+                snapshot = json.loads(decoded)
+            except json.JSONDecodeError as error:
+                raise RuntimeError("El snapshot del destino de retiro no tiene un formato válido.") from error
+            if isinstance(snapshot, dict) and isinstance(snapshot.get("details"), str):
+                try:
+                    snapshot["details"] = json.loads(snapshot["details"])
+                except json.JSONDecodeError:
+                    pass
+            row["destination_snapshot"] = snapshot
+        return row
 
     async def review_payout_request(self, request_id: int, admin_id: int, action: str,
                                     note: str = "", payment_reference: str = ""):

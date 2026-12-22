@@ -72,7 +72,7 @@ export const createDepositRequest = internalMutation({
     const method = await ctx.db.query("payment_methods").withIndex("by_legacy_id", q => q.eq("id", a.payment_method_id)).unique();
     if (!method || !method.is_active || method.currency !== currency) throw new Error("El método no está disponible para esa moneda.");
     const duplicates = await ctx.db.query("deposit_requests").collect();
-    if (duplicates.some(x => x.payment_method_id === a.payment_method_id && x.currency === a.currency && x.reference === reference)) throw new Error("Esa referencia ya fue utilizada para este método.");
+    if (duplicates.some(x => x.payment_method_id === a.payment_method_id && x.currency === currency && x.reference === reference)) throw new Error("Esa referencia ya fue utilizada para este método.");
     const id = await nextId(ctx, "deposit_requests");
     await ctx.db.insert("deposit_requests", { id, user_id: a.user_id, payment_method_id: a.payment_method_id,
       currency, amount_minor: a.amount_minor, reference, status: "pending_review",

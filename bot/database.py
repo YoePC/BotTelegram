@@ -673,6 +673,13 @@ class Database:
                     return "competition_not_found"
                 if competition["status"] not in ("registration", "active"):
                     return "competition_inactive"
+                if robot_a_id is not None:
+                    cursor = await db.execute(
+                        "SELECT robot_id FROM competition_robots WHERE competition_id = ? AND robot_id IN (?, ?)",
+                        (competition_id, robot_a_id, robot_b_id),
+                    )
+                    if len(await cursor.fetchall()) != 2:
+                        return "robots_not_registered"
             cursor = await db.execute(
                 """
                 INSERT INTO matches (title, game, scheduled_at, created_by, competition_id, robot_a_id, robot_b_id)

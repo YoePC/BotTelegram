@@ -196,3 +196,28 @@ python -m unittest discover -s tests -v
 ```
 
 Estas pruebas en memoria validan la lógica de las funciones, pero no sustituyen una prueba manual controlada en un deployment de desarrollo. Si alguna falla, no conectar todavía el bot ni cambiar el backend activo.
+
+
+### Quinta entrega: cliente HTTP Python aislado
+
+Se añadió `bot/convex_client.py`, un cliente asíncrono para consumir las HTTP Actions privadas ya implementadas. Usa `CONVEX_SITE_URL` y `BOT_API_SECRET`, envía el secreto mediante Bearer y ejecuta el transporte bloqueante fuera del event loop. Incluye métodos para usuarios, robots, competencias, combates, billetera virtual y apuestas.
+
+También se añadió `tests/test_convex_client.py` para comprobar el mapeo de rutas/payloads, la validación de rutas privadas y la configuración HTTPS.
+
+**Límite deliberado de esta entrega:** el cliente es una capa de transporte, no un reemplazo completo de `Database` ni `AppwriteDatabase`. Todavía faltan las operaciones de administración, rankings completos y, especialmente, los métodos de pagos, depósitos, ledger monetario y retiros. Por eso:
+- No se añadió `convex` como opción válida de `STORAGE_BACKEND`.
+- `bot/main.py` sigue seleccionando exclusivamente SQLite o Appwrite.
+- No cambies `STORAGE_BACKEND` a `convex`.
+- No se han enviado datos ni escrituras a Convex desde el bot.
+
+Para validar el cliente localmente:
+
+```powershell
+git pull origin convexMigration
+python -m unittest tests.test_convex_client -v
+python -m unittest discover -s tests -v
+npm run test:convex
+npm run typecheck
+```
+
+El siguiente trabajo es completar las funciones Convex de pagos/finanzas y luego implementar un adaptador que satisfaga toda la interfaz usada por ambos bots antes de habilitar cualquier selección de backend.

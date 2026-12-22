@@ -148,6 +148,23 @@ class ConvexHTTPClient:
             "competition_id": competition_id,
         })
 
+    async def create_match(self, title: str, game: str, scheduled_at: str, admin_id: int,
+                          competition_id: int | None = None,
+                          robot_a_id: int | None = None, robot_b_id: int | None = None):
+        payload = {
+            "title": title, "game": game, "scheduled_at": scheduled_at,
+            "admin_id": admin_id, "competition_id": competition_id,
+            "robot_a_id": robot_a_id, "robot_b_id": robot_b_id,
+        }
+        return await self.request("POST", "/bot/admin/matches/create", payload=payload)
+
+    async def publish_match_result(self, match_id: int, winner: str, details: str,
+                                   admin_id: int, winner_robot_id: int | None = None):
+        return await self.request("POST", "/bot/admin/matches/result", payload={
+            "match_id": match_id, "winner": winner, "details": details,
+            "admin_id": admin_id, "winner_robot_id": winner_robot_id,
+        })
+
     async def list_matches(self, limit: int = 10, include_all: bool = False):
         return await self.request("GET", "/bot/matches/list", params={
             "limit": limit, "include_all": include_all,
@@ -197,6 +214,14 @@ class ConvexHTTPClient:
 
     async def get_user_bet_stats(self, user_id: int):
         return await self.request("GET", "/bot/bets/user/stats", params={"user_id": user_id})
+
+    async def get_robot_leaderboard(self, limit: int = 10):
+        return await self.request("GET", "/bot/leaderboards/robots", params={"limit": limit})
+
+    async def get_competition_robot_leaderboard(self, competition_id: int, limit: int = 10):
+        return await self.request("GET", "/bot/competitions/leaderboard", params={
+            "competition_id": competition_id, "limit": limit,
+        })
 
     async def get_user_leaderboard(self, limit: int = 10):
         return await self.request("GET", "/bot/leaderboards/users", params={"limit": limit})

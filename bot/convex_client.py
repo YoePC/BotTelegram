@@ -204,6 +204,16 @@ class ConvexHTTPClient:
     async def list_payment_methods(self, active_only: bool = False):
         return await self.request("GET", "/bot/payment-methods/list", params={"active_only": active_only})
 
+    async def get_payment_method(self, method_id: int):
+        """Obtiene un método activo y descifra sus datos solo dentro del servicio Python."""
+        row = await self.request("GET", "/bot/payment-methods/get", params={"method_id": method_id})
+        if not isinstance(row, dict):
+            raise RuntimeError("Convex devolvió un método de pago no válido.")
+        from bot.payment_security import decrypt_payment_details
+        protected = row.get("recipient_details")
+        row["recipient_details"] = decrypt_payment_details(protected if isinstance(protected, str) else "")
+        return row
+
     async def create_payment_method(self, *, name: str, kind: str, currency: str,
                                     instructions: str, recipient_label: str,
                                     recipient_details_encrypted: str, admin_id: int):

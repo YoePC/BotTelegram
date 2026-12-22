@@ -458,7 +458,14 @@ class AppwriteDatabase:
                 if not comp: return "competition_not_found"
                 if comp.get("status") not in ("registration", "active"): return "competition_inactive"
             ident = await self._next_id("matches", tx)
-            await self._insert("matches", {"id": ident, "title": title, "game": game, "scheduled_at": scheduled_at, "status": "scheduled", "created_by": admin_id, "created_at": _now(), "competition_id": competition_id, "robot_a_id": robot_a_id, "robot_b_id": robot_b_id}, tx)
+            match_row = {
+                "id": ident, "title": title, "game": game, "scheduled_at": scheduled_at,
+                "status": "scheduled", "created_by": admin_id, "created_at": _now(),
+                "competition_id": competition_id,
+            }
+            if robot_a_id is not None:
+                match_row.update({"robot_a_id": robot_a_id, "robot_b_id": robot_b_id})
+            await self._insert("matches", match_row, tx)
             await self._audit(admin_id, "create_match", ident, title, tx)
         return ident
 
@@ -545,7 +552,13 @@ class AppwriteDatabase:
                     active = any(b.get("user_id") == wallet["telegram_id"] and b.get("status") in ("waiting", "matched") for b in await self._rows("bets", tx))
                     if not active: await self._update("wallets", wallet, {"depleted_at": _now()}, tx)
             rid = await self._next_id("results", tx)
-            await self._insert("results", {"id": rid, "match_id": match_id, "winner": winner, "details": details, "published_by": admin_id, "created_at": _now(), "winner_robot_id": winner_robot_id}, tx)
+            result_row = {
+                "id": rid, "match_id": match_id, "winner": winner, "details": details,
+                "published_by": admin_id, "created_at": _now(),
+            }
+            if winner_robot_id is not None:
+                result_row["winner_robot_id"] = winner_robot_id
+            await self._insert("results", result_row, tx)
             await self._update("matches", match, {"status": "finished"}, tx)
             await self._audit(admin_id, "publish_result", match_id, winner, tx)
         return "ok"

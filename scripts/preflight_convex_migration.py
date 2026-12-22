@@ -225,10 +225,7 @@ def main() -> None:
     try:
         if args.source == "sqlite":
             connection, data = read_sqlite(args.database)
-            if data.pop("__sqlite_fk_errors__", []):
-                fk_count = len(data.get("__sqlite_fk_errors__", []))
-            else:
-                fk_count = 0
+            fk_count = len(data.pop("__sqlite_fk_errors__", []))
         else:
             data = asyncio.run(read_appwrite())
             fk_count = 0

@@ -274,4 +274,153 @@ http.route({
   }),
 });
 
+
+http.route({
+  path: "/bot/admin/matches/create",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const body = await readJson(request);
+      const adminId = Number(body.admin_id);
+      if (!configuredAdmin(adminId)) return json({ error: "forbidden" }, 403);
+      const id = await ctx.runMutation(internal.matches.create, {
+        title: String(body.title ?? ""), game: String(body.game ?? ""),
+        scheduled_at: String(body.scheduled_at ?? ""), admin_id: adminId,
+        competition_id: body.competition_id === undefined || body.competition_id === null
+          ? undefined : Number(body.competition_id),
+      });
+      if (typeof id === "string") return json({ error: id }, 409);
+      return json({ match_id: id }, 201);
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/matches/list",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const params = new URL(request.url).searchParams;
+      const rows = await ctx.runQuery(internal.matches.list, {
+        limit: params.has("limit") ? Number(params.get("limit")) : undefined,
+        include_all: params.get("include_all") === "true",
+      });
+      return json(rows);
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/competitions/matches",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const competitionId = Number(new URL(request.url).searchParams.get("competition_id"));
+      return json(await ctx.runQuery(internal.matches.listByCompetition, {
+        competition_id: competitionId,
+      }));
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/matches/get-for-betting",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const matchId = Number(new URL(request.url).searchParams.get("match_id"));
+      const row = await ctx.runQuery(internal.matches.getForBetting, { match_id: matchId });
+      return row ? json(row) : json({ error: "not_found" }, 404);
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/admin/matches/start",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const body = await readJson(request);
+      const adminId = Number(body.admin_id);
+      if (!configuredAdmin(adminId)) return json({ error: "forbidden" }, 403);
+      const result = await ctx.runMutation(internal.matches.setLive, {
+        match_id: Number(body.match_id), admin_id: adminId,
+      });
+      return result.status === "ok" ? json(result) : json(result, result.status === "not_found" ? 404 : 409);
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/admin/matches/result",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const body = await readJson(request);
+      const adminId = Number(body.admin_id);
+      if (!configuredAdmin(adminId)) return json({ error: "forbidden" }, 403);
+      const result = await ctx.runMutation(internal.matches.publishResult, {
+        match_id: Number(body.match_id), winner: String(body.winner ?? ""),
+        details: String(body.details ?? ""), admin_id: adminId,
+      });
+      return result === "ok" ? json({ status: result })
+        : json({ error: result }, result === "not_found" ? 404 : 409);
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/admin/matches/streams/add",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const body = await readJson(request);
+      const adminId = Number(body.admin_id);
+      if (!configuredAdmin(adminId)) return json({ error: "forbidden" }, 403);
+      const added = await ctx.runMutation(internal.matches.addStream, {
+        match_id: Number(body.match_id), platform: String(body.platform ?? ""),
+        url: String(body.url ?? ""), admin_id: adminId,
+      });
+      return added ? json({ added: true }, 201) : json({ error: "match_not_found" }, 404);
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
+http.route({
+  path: "/bot/matches/streams",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    if (!authorized(request)) return json({ error: "unauthorized" }, 401);
+    try {
+      const limit = new URL(request.url).searchParams.get("limit");
+      return json(await ctx.runQuery(internal.matches.listStreams, {
+        limit: limit === null ? undefined : Number(limit),
+      }));
+    } catch (error) {
+      return json({ error: error instanceof Error ? error.message : "invalid_request" }, 400);
+    }
+  }),
+});
+
 export default http;

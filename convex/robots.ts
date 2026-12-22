@@ -287,7 +287,7 @@ export const getGlobalRanking = internalQuery({
     for (const row of rows) row.win_rate = row.played ? row.wins / row.played * 100 : 0;
     return rows.sort((a, b) => b.points - a.points || b.wins - a.wins ||
       b.win_rate - a.win_rate || b.played - a.played ||
-      a.name.localeCompare(b.name) || a.robot_id - b.robot_id);
+      a.name.toLocaleLowerCase().localeCompare(b.name.toLocaleLowerCase()) || a.robot_id - b.robot_id);
   },
 });
 
@@ -299,7 +299,7 @@ export const listAll = internalQuery({
       ctx.db.query("robots").collect(), ctx.db.query("users").collect(),
     ]);
     const owners = new Map(users.map(user => [user.telegram_id, user]));
-    return robots.sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id).map(robot => {
+    return robots.sort((a, b) => a.name.toLocaleLowerCase().localeCompare(b.name.toLocaleLowerCase()) || a.id - b.id).map(robot => {
       const owner = owners.get(robot.owner_telegram_id);
       return {
         ...robot, first_name: owner?.first_name, display_name: owner?.display_name,

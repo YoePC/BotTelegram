@@ -166,6 +166,26 @@ describe("Convex betting and wallet flows", () => {
   });
 
 
+  it("requires an explicit winner robot ID for matches with registered participants", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.users.register, { telegram_id: 681, first_name: "Dueño A" });
+    await t.mutation(internal.users.register, { telegram_id: 682, first_name: "Dueño B" });
+    const robotA = Number(await t.mutation(internal.robots.create, {
+      name: "Alpha", description: "", owner_telegram_id: 681,
+    }));
+    const robotB = Number(await t.mutation(internal.robots.create, {
+      name: "Beta", description: "", owner_telegram_id: 682,
+    }));
+    const matchId = await t.mutation(internal.matches.create, {
+      title: "Alpha vs Beta", game: "GalloFight",
+      scheduled_at: new Date(Date.now() + 86400000).toISOString(),
+      admin_id: 999, robot_a_id: robotA, robot_b_id: robotB,
+    });
+    expect(await t.mutation(internal.matches.publishResult, {
+      match_id: Number(matchId), winner: "Alpha", details: "Resultado", admin_id: 999,
+    })).toBe("winner_robot_required");
+  });
+
   it("settles bets by participant robot IDs rather than title text", async () => {
     const t = convexTest(schema, modules);
     await t.mutation(internal.users.register, { telegram_id: 701, first_name: "Dueño A" });

@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import hashlib
 import os
 import sqlite3
 from collections import Counter, defaultdict
@@ -285,27 +286,117 @@ async def read_appwrite() -> dict[str, list[dict[str, Any]]]:
     return await read_appwrite_store(store)
 
 
+
+def _canonical_value(table: str, field: str, value: Any) -> Any:
+    if field in {"is_banned", "is_active"} and value in (0, 1, False, True):
+        return bool(value)
+    return value
+
+
+def _fingerprint(value: Any) -> str:
+    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, default=str, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:12]
+
+
+def compare_snapshots(sqlite_data, appwrite_data, sample_limit: int = 10) -> dict[str, Any]:
+    """Compara claves y contenido sin imprimir datos de negocio."""
+    table_reports = {}
+    any_difference = False
+    for table in TABLES:
+        pk = PK_FIELDS.get(table, "id")
+
+        def index_rows(rows):
+            indexed = {}
+            duplicates = 0
+            for row in rows:
+                key = _key(row, pk)
+                encoded_key = json.dumps(key, ensure_ascii=False, sort_keys=True, default=str)
+                if encoded_key in indexed:
+                    duplicates += 1
+                    continue
+                indexed[encoded_key] = {
+                    field: _canonical_value(table, field, value)
+                    for field, value in row.items()
+                    if field != "_row_id" and value is not None
+                }
+            return indexed, duplicates
+
+        left, left_duplicates = index_rows(sqlite_data.get(table, []))
+        right, right_duplicates = index_rows(appwrite_data.get(table, []))
+        left_keys, right_keys = set(left), set(right)
+        only_sqlite = sorted(left_keys - right_keys)
+        only_appwrite = sorted(right_keys - left_keys)
+        changed = []
+        changed_fields = Counter()
+        for key in sorted(left_keys & right_keys):
+            fields = set(left[key]) | set(right[key])
+            differing = [field for field in fields if left[key].get(field) != right[key].get(field)]
+            if differing:
+                changed.append(key)
+                changed_fields.update(differing)
+        has_difference = bool(only_sqlite or only_appwrite or changed or left_duplicates or right_duplicates)
+        any_difference = any_difference or has_difference
+        table_reports[table] = {
+            "sqlite_rows": len(sqlite_data.get(table, [])),
+            "appwrite_rows": len(appwrite_data.get(table, [])),
+            "missing_in_appwrite": len(only_sqlite),
+            "missing_in_sqlite": len(only_appwrite),
+            "changed_records": len(changed),
+            "changed_fields": dict(sorted(changed_fields.items())),
+            "duplicate_keys_sqlite": left_duplicates,
+            "duplicate_keys_appwrite": right_duplicates,
+            "samples": {
+                "missing_in_appwrite": [_fingerprint(key) for key in only_sqlite[:sample_limit]],
+                "missing_in_sqlite": [_fingerprint(key) for key in only_appwrite[:sample_limit]],
+                "changed_records": [_fingerprint(key) for key in changed[:sample_limit]],
+            },
+        }
+    return {
+        "comparison": "sqlite_vs_appwrite",
+        "status": "FAIL" if any_difference else "PASS",
+        "tables": table_reports,
+        "read_only": True,
+        "sensitive_values_included": False,
+        "sample_ids_are_sha256_prefixes": True,
+    }
+
+
 def main() -> None:
     load_dotenv()
     parser = argparse.ArgumentParser(description="Preflight Convex de solo lectura")
-    parser.add_argument("--source", choices=("sqlite", "appwrite"), required=True)
+    parser.add_argument("--source", choices=("sqlite", "appwrite"), help="Ejecutar preflight individual")
+    parser.add_argument("--compare", action="store_true", help="Comparar SQLite y Appwrite sin modificar fuentes")
     parser.add_argument("--database", type=Path, default=Path(os.getenv("DATABASE_PATH", "data/robot_arena.db")))
     parser.add_argument("--report", type=Path, help="Ruta opcional para guardar el informe JSON")
     args = parser.parse_args()
+    if not args.compare and not args.source:
+        parser.error("indica --source sqlite|appwrite o --compare")
+    if args.compare and args.source:
+        parser.error("--compare no se combina con --source")
     connection = None
+    sqlite_connection = None
     try:
-        if args.source == "sqlite":
-            connection, data = read_sqlite(args.database)
-            fk_count = len(data.pop("__sqlite_fk_errors__", []))
+        if args.compare:
+            sqlite_connection, sqlite_data = read_sqlite(args.database)
+            fk_count = len(sqlite_data.pop("__sqlite_fk_errors__", []))
+            appwrite_data = asyncio.run(read_appwrite())
+            report = compare_snapshots(sqlite_data, appwrite_data)
+            if fk_count:
+                report["sqlite_foreign_key_errors"] = fk_count
+                report["status"] = "FAIL"
         else:
-            data = asyncio.run(read_appwrite())
-            fk_count = 0
-        report = validate_data(data)
-        report["source"] = args.source
-        if fk_count:
-            report["issues"].append({"code": "sqlite_foreign_key_check_failed", "count": fk_count})
-            report["issue_count"] += 1
-            report["status"] = "FAIL"
+            if args.source == "sqlite":
+                connection, data = read_sqlite(args.database)
+                fk_count = len(data.pop("__sqlite_fk_errors__", []))
+            else:
+                data = asyncio.run(read_appwrite())
+                fk_count = 0
+            report = validate_data(data)
+            report["source"] = args.source
+            if fk_count:
+                report["issues"].append({"code": "sqlite_foreign_key_check_failed", "count": fk_count})
+                report["issue_count"] += 1
+                report["status"] = "FAIL"
         print(json.dumps(report, ensure_ascii=False, indent=2))
         if args.report:
             args.report.parent.mkdir(parents=True, exist_ok=True)
@@ -315,6 +406,8 @@ def main() -> None:
     finally:
         if connection is not None:
             connection.close()
+        if sqlite_connection is not None:
+            sqlite_connection.close()
 
 
 if __name__ == "__main__":

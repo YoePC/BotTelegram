@@ -244,6 +244,16 @@ class Database:
             await db.execute(
                 "CREATE INDEX IF NOT EXISTS idx_matches_competition ON matches(competition_id)"
             )
+
+            match_columns = await db.execute("PRAGMA table_info(matches)")
+            match_column_names = {row["name"] for row in await match_columns.fetchall()}
+            for column in ("robot_a_id", "robot_b_id"):
+                if column not in match_column_names:
+                    await db.execute(f"ALTER TABLE matches ADD COLUMN {column} INTEGER REFERENCES robots(id)")
+            result_columns = await db.execute("PRAGMA table_info(results)")
+            result_column_names = {row["name"] for row in await result_columns.fetchall()}
+            if "winner_robot_id" not in result_column_names:
+                await db.execute("ALTER TABLE results ADD COLUMN winner_robot_id INTEGER REFERENCES robots(id)")
             await db.commit()
 
     async def create_competition(self, name: str, description: str, starts_at: str, ends_at: str, admin_id: int) -> int:
@@ -284,6 +294,18 @@ class Database:
                 return str(cursor.lastrowid)
             except aiosqlite.IntegrityError:
                 return "duplicate"
+
+    async def list_robots(self) -> list[Any]:
+        """Lista todos los robots con datos básicos del propietario."""
+        async with self.connect() as db:
+            cursor = await db.execute(
+                """
+                SELECT robots.*, users.first_name, users.display_name, users.username
+                FROM robots JOIN users ON users.telegram_id = robots.owner_telegram_id
+                ORDER BY robots.name COLLATE NOCASE, robots.id
+                """
+            )
+            return await cursor.fetchall()
 
     async def list_user_robots(self, owner_telegram_id: int) -> list[Any]:
         async with self.connect() as db:
@@ -632,9 +654,16 @@ class Database:
 
     async def create_match(
         self, title: str, game: str, scheduled_at: str, admin_id: int,
-        competition_id: int | None = None,
+        competition_id: int | None = None, robot_a_id: int | None = None,
+        robot_b_id: int | None = None,
     ) -> int | str:
+        if (robot_a_id is None) != (robot_b_id is None) or (robot_a_id is not None and robot_a_id == robot_b_id):
+            return "invalid_participants"
         async with self.connect() as db:
+            if robot_a_id is not None:
+                cursor = await db.execute("SELECT id FROM robots WHERE id IN (?, ?)", (robot_a_id, robot_b_id))
+                if len(await cursor.fetchall()) != 2:
+                    return "robot_not_found"
             if competition_id is not None:
                 cursor = await db.execute(
                     "SELECT status FROM competitions WHERE id = ?", (competition_id,)
@@ -646,10 +675,10 @@ class Database:
                     return "competition_inactive"
             cursor = await db.execute(
                 """
-                INSERT INTO matches (title, game, scheduled_at, created_by, competition_id)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO matches (title, game, scheduled_at, created_by, competition_id, robot_a_id, robot_b_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (title, game, scheduled_at, admin_id, competition_id),
+                (title, game, scheduled_at, admin_id, competition_id, robot_a_id, robot_b_id),
             )
             match_id = int(cursor.lastrowid)
             await db.execute(
@@ -722,14 +751,15 @@ class Database:
             return await cursor.fetchall()
 
     async def publish_result(
-        self, match_id: int, winner: str, details: str, admin_id: int
+        self, match_id: int, winner: str, details: str, admin_id: int,
+        winner_robot_id: int | None = None,
     ) -> str:
         import re
 
         async with self.connect() as db:
             await db.execute("BEGIN IMMEDIATE")
             cursor = await db.execute(
-                "SELECT status, title FROM matches WHERE id = ?", (match_id,)
+                "SELECT * FROM matches WHERE id = ?", (match_id,)
             )
             match = await cursor.fetchone()
             if not match:
@@ -748,7 +778,16 @@ class Database:
             left, right = (part.strip().casefold() for part in participants)
             normalized_winner = winner.strip().casefold()
             is_draw = normalized_winner in ("empate", "cancelado", "cancelada")
-            if not is_draw and normalized_winner not in (left, right):
+            if winner_robot_id is not None:
+                if is_draw or winner_robot_id not in (match["robot_a_id"], match["robot_b_id"]):
+                    await db.rollback()
+                    return "invalid_winner"
+                cursor = await db.execute("SELECT name FROM robots WHERE id = ?", (winner_robot_id,))
+                winner_row = await cursor.fetchone()
+                if not winner_row or winner_row["name"].strip().casefold() != normalized_winner:
+                    await db.rollback()
+                    return "invalid_winner"
+            elif not is_draw and normalized_winner not in (left, right):
                 await db.rollback()
                 return "invalid_winner"
 
@@ -800,7 +839,7 @@ class Database:
                 )
                 pairs = await cursor.fetchall()
                 for bet in pairs:
-                    winning_side = "A" if normalized_winner == left else "B"
+                    winning_side = ("A" if winner_robot_id == match["robot_a_id"] else "B") if winner_robot_id is not None else ("A" if normalized_winner == left else "B")
                     winner_bet = bet if bet["robot_side"] == winning_side else None
                     winner_user = bet["user_id"] if winner_bet else bet["opponent_user_id"]
                     winner_bet_id = bet["id"] if winner_bet else bet["opponent_bet_id"]
@@ -837,8 +876,8 @@ class Database:
                 """
             )
             await db.execute(
-                "INSERT INTO results (match_id, winner, details, published_by) VALUES (?, ?, ?, ?)",
-                (match_id, winner, details, admin_id),
+                "INSERT INTO results (match_id, winner, details, published_by, winner_robot_id) VALUES (?, ?, ?, ?, ?)",
+                (match_id, winner, details, admin_id, winner_robot_id),
             )
             await db.execute(
                 "UPDATE matches SET status = 'finished' WHERE id = ?", (match_id,)

@@ -81,4 +81,109 @@ describe("leaderboards and competition statistics", () => {
     });
     expect(await t.query(internal.competitions.getStats, { competition_id: 9999 })).toBeNull();
   });
+
+  it("ranks only decisive finished matches with explicit robot IDs", async () => {
+    const t = convexTest(schema, modules);
+    for (const [id, name] of [[111, "Dueño A"], [222, "Dueño B"], [333, "Dueño C"]] as const) {
+      await t.mutation(internal.users.register, { telegram_id: id, first_name: name });
+    }
+    const robotA = Number(await t.mutation(internal.robots.create, {
+      name: "Robo A", description: "", owner_telegram_id: 111,
+    }));
+    const robotB = Number(await t.mutation(internal.robots.create, {
+      name: "Robo B", description: "", owner_telegram_id: 222,
+    }));
+    const robotC = Number(await t.mutation(internal.robots.create, {
+      name: "Robo C", description: "", owner_telegram_id: 333,
+    }));
+    const competitionId = await t.mutation(internal.competitions.create, {
+      name: "Liga de robots", description: "",
+      starts_at: new Date(Date.now() + 86400000).toISOString(),
+      ends_at: new Date(Date.now() + 172800000).toISOString(), created_by: 999,
+    });
+    for (const [robotId, telegramId] of [[robotA, 111], [robotB, 222]] as const) {
+      await t.mutation(internal.competitions.registerRobot, {
+        competition_id: competitionId, robot_id: robotId, telegram_id: telegramId,
+      });
+    }
+    const create = (a?: number, b?: number) => t.mutation(internal.matches.create, {
+      title: "Robo A vs Robo B", game: "GalloFight",
+      scheduled_at: new Date(Date.now() + 86400000).toISOString(),
+      admin_id: 999, competition_id: competitionId,
+      robot_a_id: a, robot_b_id: b,
+    });
+    const decided = await create(robotA, robotB);
+    expect(await t.mutation(internal.matches.publishResult, {
+      match_id: Number(decided), winner: "Robo A", winner_robot_id: robotA,
+      details: "Victoria", admin_id: 999,
+    })).toBe("ok");
+
+    const pending = await create(robotA, robotB);
+    expect(await t.query(internal.robots.getLeaderboard, { limit: 10 })).toHaveLength(3);
+    const draw = await create(robotA, robotB);
+    expect(await t.mutation(internal.matches.publishResult, {
+      match_id: Number(draw), winner: "Empate", details: "Empate",
+      admin_id: 999,
+    })).toBe("ok");
+
+    const legacy = await t.mutation(internal.matches.create, {
+      title: "Robo A vs Robo B", game: "GalloFight",
+      scheduled_at: new Date(Date.now() + 86400000).toISOString(), admin_id: 999,
+    });
+    expect(await t.mutation(internal.matches.publishResult, {
+      match_id: Number(legacy), winner: "Robo A", details: "Histórico sin IDs",
+      admin_id: 999,
+    })).toBe("ok");
+
+    const global = await t.query(internal.robots.getLeaderboard, { limit: 10 });
+    expect(global).toHaveLength(3);
+    expect(global[0]).toMatchObject({
+      rank: 1, robot_id: robotA, wins: 1, losses: 0, played: 1, win_rate: 100,
+    });
+    expect(global[1]).toMatchObject({
+      rank: 2, robot_id: robotB, wins: 0, losses: 1, played: 1, win_rate: 0,
+    });
+    expect(global[2]).toMatchObject({
+      rank: 3, robot_id: robotC, wins: 0, losses: 0, played: 0, win_rate: 0,
+    });
+    const byCompetition = await t.query(internal.robots.getCompetitionLeaderboard, {
+      competition_id: competitionId, limit: 10,
+    });
+    expect(byCompetition).toHaveLength(2);
+    expect(byCompetition[0]).toMatchObject({ robot_id: robotA, wins: 1, losses: 0 });
+    expect(byCompetition[1]).toMatchObject({ robot_id: robotB, wins: 0, losses: 1 });
+    expect(await t.query(internal.robots.getCompetitionLeaderboard, {
+      competition_id: 999999, limit: 10,
+    })).toBeNull();
+    const pendingMatch = await t.query(internal.matches.getForBetting, { match_id: Number(pending) });
+    expect(pendingMatch?.status).toBe("scheduled");
+  });
+
+  it("requires two distinct registered participants for a competition match", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.users.register, { telegram_id: 501, first_name: "Dueño" });
+    const robotId = Number(await t.mutation(internal.robots.create, {
+      name: "Único", description: "", owner_telegram_id: 501,
+    }));
+    const competitionId = await t.mutation(internal.competitions.create, {
+      name: "Copa", description: "",
+      starts_at: new Date(Date.now() + 86400000).toISOString(),
+      ends_at: new Date(Date.now() + 172800000).toISOString(), created_by: 999,
+    });
+    await t.mutation(internal.competitions.registerRobot, {
+      competition_id: competitionId, robot_id: robotId, telegram_id: 501,
+    });
+    const base = {
+      title: "Único vs Otro", game: "GalloFight",
+      scheduled_at: new Date(Date.now() + 86400000).toISOString(),
+      admin_id: 999, competition_id: competitionId,
+    };
+    await expect(t.mutation(internal.matches.create, {
+      ...base, robot_a_id: robotId,
+    })).rejects.toThrow("Debes indicar ambos robots participantes");
+    expect(await t.mutation(internal.matches.create, {
+      ...base, robot_a_id: robotId, robot_b_id: robotId,
+    })).rejects.toThrow("Los dos participantes deben ser robots distintos");
+  });
+
 });

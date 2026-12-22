@@ -37,6 +37,12 @@ export const create = internalMutation({
       id, name, description, starts_at: args.starts_at, ends_at: args.ends_at,
       status: "registration", created_by: args.created_by, created_at: now(),
     });
+    const lastAudit = await ctx.db.query("audit_logs").withIndex("by_legacy_id")
+      .order("desc").first();
+    await ctx.db.insert("audit_logs", {
+      id: (lastAudit?.id ?? 0) + 1, admin_id: args.created_by,
+      action: "create_competition", target_id: id, details: name, created_at: now(),
+    });
     return id;
   },
 });
@@ -91,16 +97,48 @@ export const registerRobot = internalMutation({
   },
 });
 
+export const setStatus = internalMutation({
+  args: { competition_id: v.number(), status: v.string(), admin_id: v.number() },
+  handler: async (ctx, args) => {
+    const allowed = ["registration", "active", "finished", "cancelled"];
+    if (!allowed.includes(args.status)) throw new Error("Estado de competencia no válido.");
+    if (!Number.isSafeInteger(args.admin_id) || args.admin_id <= 0) {
+      throw new Error("Administrador no válido.");
+    }
+    const competition = await ctx.db.query("competitions")
+      .withIndex("by_legacy_id", (q) => q.eq("id", args.competition_id)).unique();
+    if (!competition) return false;
+    await ctx.db.patch(competition._id, { status: args.status });
+    const lastAudit = await ctx.db.query("audit_logs").withIndex("by_legacy_id")
+      .order("desc").first();
+    await ctx.db.insert("audit_logs", {
+      id: (lastAudit?.id ?? 0) + 1, admin_id: args.admin_id,
+      action: "update_competition_status", target_id: args.competition_id,
+      details: args.status, created_at: now(),
+    });
+    return true;
+  },
+});
+
 export const listRobots = internalQuery({
   args: { competition_id: v.number() },
   handler: async (ctx, args) => {
     const rows = await ctx.db.query("competition_robots")
       .withIndex("by_competition", (q) => q.eq("competition_id", args.competition_id))
       .collect();
-    return await Promise.all(rows.map(async (row) => ({
-      ...row,
-      robot: await ctx.db.query("robots")
-        .withIndex("by_legacy_id", (q) => q.eq("id", row.robot_id)).unique(),
-    })));
+    const output = [];
+    for (const row of rows) {
+      const robot = await ctx.db.query("robots")
+        .withIndex("by_legacy_id", (q) => q.eq("id", row.robot_id)).unique();
+      if (!robot) continue;
+      const owner = await ctx.db.query("users")
+        .withIndex("by_telegram_id", (q) => q.eq("telegram_id", robot.owner_telegram_id)).unique();
+      output.push({
+        id: robot.id, name: robot.name, description: robot.description,
+        first_name: owner?.first_name, display_name: owner?.display_name,
+        username: owner?.username,
+      });
+    }
+    return output.sort((a, b) => a.id - b.id);
   },
 });

@@ -22,7 +22,7 @@ El bot Telegram continúa en Python/aiogram. El backend de datos será Convex:
 - La capa Python futura será un adaptador asíncrono HTTP que preserve la interfaz que hoy consume `bot/main.py`.
 - Las operaciones que deban ser atómicas (apuestas, saldo virtual, verificación de depósitos, reserva/liberación/pago de retiros) se implementan como **una sola mutation** por transición. No se deben hacer secuencias de lecturas y escrituras independientes desde Python.
 
-Convex ejecuta las funciones de backend en JavaScript/TypeScript; el cliente Python permite llamar queries, mutations y actions. Referencias: https://docs.convex.dev/functions/overview y https://docs.convex.dev/quickstart/python.
+Las HTTP Actions son la puerta de entrada del servicio Python y pueden invocar funciones internas mediante `ctx.runQuery` y `ctx.runMutation`. Referencia oficial: https://docs.convex.dev/functions/http-actions.
 
 ## Esquema y compatibilidad
 

@@ -155,6 +155,24 @@ class DepositRequestTests(unittest.IsolatedAsyncioTestCase):
             count = await (await conn.execute("SELECT COUNT(*) AS n FROM cash_ledger WHERE idempotency_key=?", (f"deposit:{request_id}",))).fetchone()
         self.assertEqual(count["n"], 1)
 
+
+    async def test_financial_history_filters_paginates_and_scopes_details(self):
+        first = await self.db.create_deposit_request(10101, self.method_id, "USD", 1000, "HIST-1")
+        second = await self.db.create_deposit_request(10101, self.method_id, "USD", 2500, "HIST-2")
+        await self.db.review_deposit_request(first, "verified", 9001)
+        page = await self.db.list_financial_history(10101, limit=1, offset=0)
+        self.assertEqual(len(page), 2)  # Un elemento extra indica que existe otra página.
+        verified = await self.db.list_financial_history(10101, status="verified", currency="USD")
+        self.assertEqual([row["id"] for row in verified], [first])
+        own = await self.db.get_financial_history_item(10101, "deposit", second)
+        other = await self.db.get_financial_history_item(20202, "deposit", second)
+        self.assertEqual(own["reference"], "HIST-2")
+        self.assertIsNone(other)
+        self.assertEqual((await self.db.search_financial_history(f"D{first}"))[0]["id"], first)
+        self.assertEqual(len(await self.db.search_financial_history("10101")), 2)
+        with self.assertRaises(ValueError):
+            await self.db.list_financial_history(10101, kind="unknown")
+
     async def test_payout_reservation_rejection_and_payment_are_atomic(self):
         request_id = await self.db.create_deposit_request(10101, self.method_id, "USD", 50000, "REF-CASH-2")
         await self.db.review_deposit_request(request_id, "verified", 9001)
